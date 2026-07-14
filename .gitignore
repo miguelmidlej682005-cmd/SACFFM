@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Ambientes virtuais
+.venv/
+venv/
+env/
+ENV/
+
+# Build / distribuição
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# PyInstaller
+*.manifest
+
+# IDEs e editores
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Dados grandes / downloads (não versionar)
+data/Downloads/
+
+# Arquivos de mídia grandes
+*.mkv
+*.mp4
+*.avi
