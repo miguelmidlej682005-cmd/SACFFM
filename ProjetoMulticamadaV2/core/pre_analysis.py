@@ -34,7 +34,11 @@ def estimate_substrate_n(lam, T_sub, lam_range=(800, 1100)):
     s : float — índice de refração médio do substrato
     """
     mask = (lam >= lam_range[0]) & (lam <= lam_range[1])
+    if mask.sum() == 0:
+        return 1.5  # faixa de referencia fora dos dados: usa vidro generico
     T_avg = np.mean(T_sub[mask])
+    if not np.isfinite(T_avg) or T_avg <= 0:
+        return 1.5
     b = -(4.0 / T_avg - 2.0)
     disc = b**2 - 4.0
     if disc < 0:
@@ -292,7 +296,7 @@ def estimate_initial_params(lam, T_film, T_sub,
         result['message'] = (
             "Índice encontrado mas não foi possível estimar d "
             "(poucos pares de franjas). "
-            f"Sugestão: use d inicial = 300 nm, range [100, 800] nm."
+            "Sugestão: use d inicial = 300 nm, range [100, 800] nm."
         )
         return result
 

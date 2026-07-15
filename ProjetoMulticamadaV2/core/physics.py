@@ -56,11 +56,11 @@ def compute_complex_index(lam_nm, model_type, p):
         elif "Drude" in model_type:
             eps = p['eps_inf'] + 0j
             num = p['f']**2
-            den = (p['E0_pico']**2 - E_ev**2) - 1j * p['alarg_$\\Gamma$'] * E_ev
+            den = (p['E0_pico']**2 - E_ev**2) - 1j * p['alarg_gamma'] * E_ev
             eps += num/den
             eps += dielectric_drude(E_ev, p['fator_plasma'], p['gama_colis'])
             return np.sqrt(eps)
-    except:
+    except Exception:
         return np.ones_like(lam_nm, dtype=complex) * 1.5 #retorna vidro em caso de erro matemático
     return np.ones_like(lam_nm, dtype=complex)
 

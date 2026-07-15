@@ -1,4 +1,3 @@
-import traceback
 from PyQt5.QtWidgets import (
     QDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QGroupBox, QGridLayout, QComboBox, QMessageBox, QCheckBox
