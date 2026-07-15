@@ -8,6 +8,10 @@
 > na seção "Histórico de mudanças" (no final do arquivo), com data, o que mudou e por quê.
 > O objetivo é que o Miguel possa trocar de chat a qualquer momento e o novo chat
 > entenda o estado atual e o histórico do projeto só lendo este arquivo.
+>
+> **SEMPRE que criar uma versão nova (conjunto de mudanças pronto para commit),
+> fornecer ao Miguel um "summary de push"**: um título curto + descrição em
+> tópicos, pronto para colar no GitHub Desktop. Ele faz commit + push manualmente.
 
 ## O projeto
 
@@ -55,6 +59,29 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 ## Histórico de mudanças
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
+
+### 2026-07-15 — Processamento em lote + tentativa de ler .opju
+Contexto: usuário quer testar muitas amostras (TM35-49 monocamada e TM79-89 multicamada), medidas em transmitância sobre substrato transparente.
+
+- Tentativa de ler o projeto Origin `heteroestruturas.opju` de forma headless: compilei o liborigin 3.0.2 do código-fonte, mas esta versão de OPJU (formato Origin "4.3268", recente) usa estrutura interna que o liborigin não decodifica (falha nos blocos de dados). Conclusão: **exportar do Origin como CSV** (um por amostra, λ e %T) é o caminho confiável.
+- Novo `experimental/ajuste_lote.py`: processa uma pasta inteira de CSVs contra um substrato comum, gera `resumo.csv` (amostra, espessura, Egap, n, rugosidade, Δd, MSE) e um PNG por amostra. Validado no TM36.
+- `carregar()` em `ajuste_experimental.py` agora detecta cabeçalho e delimitador automaticamente (robusto a variações de exportação).
+
+Pendente: as multicamadas (TM79-89) são ajustadas como UMA camada efetiva por enquanto — o ajuste camada-a-camada usando as composições/espessuras conhecidas (Al/Ga das tabelas; Egap do AlGaN via lei de Vegard) é o próximo passo.
+
+### 2026-07-15 — Versão experimental: amortecimento de franjas (pasta experimental/)
+Criada a pasta `ProjetoMulticamadaV2/experimental/` (isolada do app) para experimentar melhorias no fitting, a partir do teste com TM36.
+
+Descoberta principal: o desvio vs gabarito **não é do otimizador, é do modelo de transmissão**. Injetando o n/k/d do próprio gabarito na matriz de transferência padrão, as franjas saem profundas demais (~35% vs ~67% do experimental) — a reflexão ar→filme não é amortecida.
+
+Conteúdo:
+- `physics_rugosidade.py`: rugosidade de superfície (camada EMA de Bruggeman) + não-uniformidade de espessura (Δd, média sobre espessuras) + substrato por 2 superfícies.
+- `ajuste_experimental.py`: script headless que roda pré-análise + ajuste (rugosidade e Δd livres, Egap ancorado) e compara com o gabarito, salvando PNG.
+- `README.md`: contexto, como rodar, resultados e próximos passos.
+
+Resultado no TM36: recupera d≈356 nm (gab 342), Egap≈3.83 eV (gab 3.96), n≈2.40 (gab 2.29); franjas ~3× mais amortecidas (MSE ~4.5e-2 vs 2.7e-2 conforme o substrato usado). Ainda não atinge a precisão do gabarito (6e-5) — fechar exigiria replicar o modelo de rugosidade/média exato dele.
+
+Importante: esta pasta é experimental e NÃO é usada pelo app principal.
 
 ### 2026-07-15 — Teste no TM36 + correção do substrato e da ancoragem do índice
 Testei o pipeline no espectro real TM36 (com substrato) comparando com o gabarito (d=342 nm, gap=3.96 eV, n≈2.29).
