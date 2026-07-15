@@ -56,6 +56,21 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-07-15 — Teste no TM36 + correção do substrato e da ancoragem do índice
+Testei o pipeline no espectro real TM36 (com substrato) comparando com o gabarito (d=342 nm, gap=3.96 eV, n≈2.29).
+
+Resultado do teste: a **pré-análise de Swanepoel acertou** (d=320 nm, Egap=3.98 eV), mas o **ajuste de 2 fases divergia** para uma solução espúria (d≈254 nm, n≈1.5). Diagnóstico por varredura da superfície de erro: não era bug do otimizador — a Fase 1 (com `A` travado no mínimo, deixando n≈√permissiv_fundo) tinha o mínimo global num canto de baixo n/baixa espessura.
+
+Correções aplicadas:
+- **Fórmula do índice do substrato** (`gui/main_window.py`, `load_data`): trocada de `1/T + √(1/T²−1)` (interface única, explodia no UV com média ~221) para a fórmula correta de 2 superfícies `T = 4s/(s+1)²`, com clip de segurança. Agora dá n_sub≈2.1 fisicamente coerente.
+- **Ancoragem do índice na estimativa de Swanepoel** (`workers/optimizer.py`, `TwoPhaseWorker.__init__`): usa a mediana de `n_at_fringes` como `n_film_est`. Quando disponível, aperta os bounds da espessura (em torno de nd_óptico/n_est) e do `permissiv_fundo` (em torno de n_est²), impedindo a queda para a solução de baixo n.
+
+Após as correções, o ajuste passou a recuperar **d≈325 nm e n≈2.2-2.4** (vs gabarito 342 nm e 2.29) — fisicamente correto.
+
+Itens ainda em aberto (não corrigidos):
+- **Egap** ainda escorrega para o limite inferior na Fase 2 (3.48 vs 3.96 do gabarito) — a pré-análise estima bem, mas a Fase 2 o solta; poderia ser ancorado também.
+- **Profundidade das franjas** fica exagerada porque o modelo não tem termo de rugosidade (o gabarito tem `rug`/`Xrug`). É limitação de modelo, não bug.
+
 ### 2026-07-15 — Revisão de código: correção de bugs e limpeza
 Revisão completa dos ~2.600 linhas do `ProjetoMulticamadaV2`. A sintaxe estava OK e a física funciona; as correções foram de robustez, interface e limpeza:
 

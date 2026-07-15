@@ -524,8 +524,15 @@ class AnalisadorMulticamada(QMainWindow):
             else:
                 self.data_sub = data
                 lam = data[:, 0]
-                T   = np.clip(data[:, 1] / 100, 0.001, 0.999)
-                ns  = 1 / T + np.sqrt(1 / T ** 2 - 1)
+                T   = np.clip(data[:, 1] / 100, 0.02, 0.999)
+                # Índice do substrato pela fórmula de 2 superfícies (T = 4s/(s+1)²),
+                # invertida: resolve s² + (2 - 4/T)·s + 1 = 0, raiz física s > 1.
+                # (A fórmula antiga 1/T + sqrt(1/T²-1) era de interface única e
+                #  explodia no UV onde T→0.)
+                b    = -(4.0 / T - 2.0)
+                disc = np.clip(b ** 2 - 4.0, 0.0, None)
+                ns   = (-b + np.sqrt(disc)) / 2.0
+                ns   = np.clip(ns, 1.0, 4.0)   # limita picos no UV onde T→0
                 self.substrate_nk_cache = (lam, ns, np.zeros_like(ns))
                 self.log("Substrato carregado e n(λ) calculado.")
                 self._try_pre_analysis()   # tenta estimativa automática
