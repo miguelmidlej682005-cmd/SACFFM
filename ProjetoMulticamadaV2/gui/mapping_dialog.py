@@ -1,6 +1,5 @@
 import numpy as np
 import traceback
-import sys
 from PyQt5.QtWidgets import (
     QDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
     QComboBox, QPushButton, QGroupBox, QDoubleSpinBox, QMessageBox, QProgressBar
@@ -59,9 +58,9 @@ class MappingWorker(QThread):
                             Z[i, j]=0 #falha na física
                         else:
                             mse=np.mean((T_sim - self.target_T)**2)
-                            Z[i, j]=np.log10(mse + 1e-15) 
-                    except:
-                        Z[i, j]=0 
+                            Z[i, j]=np.log10(mse + 1e-15)
+                    except Exception:
+                        Z[i, j]=0
                     
                     count+=1
                     if count%50 == 0:

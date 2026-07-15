@@ -193,6 +193,6 @@ class SimulatorWindow(QDialog):
             ))
             header = "ComprimentoOnda(nm),Transmitancia(%),n,k,Alfa(cm-1)"
             np.savetxt(path, data, delimiter=',', header=header, comments='')
-            QMessageBox.information(self, "Sucesso", f"Dados salvos.")
+            QMessageBox.information(self, "Sucesso", "Dados salvos.")
         except Exception as e:
             QMessageBox.critical(self, "Erro", f"Falha: {e}")

@@ -12,44 +12,42 @@ class HelpDialog(QDialog):
         browser.setOpenExternalLinks(True)
         
         html_content = """
-        <h2 style='color: #2c3e50;'>🚀 O Pipeline de Engenharia Reversa (Como Usar)</h2>
-        <p>A engenharia reversa de filmes finos não tenta adivinhar tudo de uma vez. O computador precisa da sua ajuda para quebrar o problema em partes. Siga esta receita:</p>
+        <h2 style='color: #2c3e50;'>Como usar o Analisador Multicamadas</h2>
+        <p>A engenharia reversa de filmes finos é feita por etapas. Siga esta receita:</p>
 
-        <h3 style='color: #2980b9;'>Passo 1: Preparar os Dados</h3>
+        <h3 style='color: #2980b9;'>Passo 1: Importar Dados (painel "1. Importar Dados")</h3>
         <ul>
-            <li><b>1. Carregue o Filme:</b> O seu espectro de Transmitância (%) medido.</li>
-            <li><b>2. Carregue o Substrato (Opcional):</b> Se você sabe que o filme está em um vidro específico, carregue as constantes dele aqui para maior precisão. Senão, o software usará um vidro genérico (n=1.5).</li>
+            <li><b>Carregar Filme (.csv):</b> o espectro de Transmitância (%) medido do seu filme.</li>
+            <li><b>Carregar Substrato (.csv):</b> o espectro do substrato sozinho. Com os dois carregados, o programa roda automaticamente a <b>pré-análise de Swanepoel</b> e estima espessura, índice e bandgap iniciais (veja o log).</li>
         </ul>
 
-        <h3 style='color: #2980b9;'>Passo 2: O Chute Inicial</h3>
+        <h3 style='color: #2980b9;'>Passo 2: Montar a Pilha de Camadas (painel "2. Pilha de Camadas")</h3>
         <ul>
-            <li>Clique em <b>Adicionar Camada</b>.</li>
-            <li>Escolha o modelo físico (ex: Cauchy para transparentes, Tauc-Lorentz para semicondutores).</li>
-            <li>Coloque um "chute" aproximado da espessura (ex: se você acha que tem 200nm, coloque 200).</li>
+            <li>Clique em <b>Adicionar</b> e escolha o modelo físico: <b>Cauchy</b> para transparentes, <b>Tauc-Lorentz</b> para semicondutores, <b>Wemple-DiDomenico</b> ou <b>Drude-Lorentz</b> para metais/condutores. Há também presets de materiais conhecidos.</li>
+            <li>Se a pré-análise teve sucesso, a espessura e o Egap já vêm pré-preenchidos com o chute estimado.</li>
+            <li>No editor da camada você pode <b>Travar (Lock)</b> qualquer parâmetro para mantê-lo fixo durante o ajuste.</li>
         </ul>
 
-        <h3 style='color: #c0392b;'>Passo 3: O Segredo dos Cadeados (Locks) e Sliders</h3>
-        <p><i>Por que não posso ajustar tudo de uma vez?</i> Porque o algoritmo entra em colapso. Se a espessura e a absorção estiverem soltas ao mesmo tempo, ele não sabe qual das duas causou a mudança no gráfico.</p>
-        
-        <b>Fase A: Descobrir a Espessura (Apenas Região Transparente)</b>
+        <h3 style='color: #c0392b;'>Passo 3: Ajustar</h3>
+        <p><b>Caminho recomendado — automático:</b> clique em <b>"AJUSTE AUTOMATICO (2 Fases)"</b> (painel 4). O programa executa sozinho as duas fases: primeiro ancora a espessura pelas franjas na região transparente, depois extrai a absorção/bandgap na região UV.</p>
+        <p><b>Caminho manual — painel "3. Estratégia de Pesos Espectrais":</b> escolha uma estratégia e clique em <b>"Ajuste Manual (fase selecionada)"</b>:</p>
         <ul>
-            <li>Abra a camada e clique no botão <b>"Macro: Ajustar Apenas Espessura"</b>. Isso <b>Travará (Lock)</b> todos os outros parâmetros, deixando só a espessura livre.</li>
-            <li>Mova os <b>Sliders (Região do Espectro)</b> apenas para a região transparente da luz (geralmente do Vermelho ao Infravermelho, ex: <b>600 nm a 1000 nm</b>).</li>
-            <li>Clique em <b>Iniciar Otimização</b>.</li>
+            <li><b>Fase 1 (IR/Espessura):</b> dá peso alto ao IR/visível e trava os parâmetros de absorção. Serve para achar a espessura.</li>
+            <li><b>Fase 2 (UV/Bandgap):</b> dá peso alto ao UV e trava a espessura. Serve para achar a absorção e o bandgap.</li>
+            <li><b>Livre:</b> peso uniforme, todos os parâmetros livres (salvo travas manuais).</li>
+            <li><b>Corte λ (nm):</b> define a fronteira entre as regiões UV e IR. Use <b>"Visualizar Pesos no Grafico"</b> para ver onde o corte cai.</li>
         </ul>
 
-        <b>Fase B: Descobrir a Absorção e o Bandgap</b>
+        <h3 style='color: #2980b9;'>Ferramentas de apoio (painel 4)</h3>
         <ul>
-            <li>Agora que o software achou a espessura perfeita, abra a camada novamente.</li>
-            <li>Marque a caixinha "Lock" na Espessura (para o software não estragá-la) e desmarque os outros parâmetros (E0, Eg, A, etc).</li>
-            <li>Mova os <b>Sliders</b> para abranger o espectro inteiro (ex: <b>300 nm a 1000 nm</b>). O algoritmo agora vai focar em encaixar a curva de absorção no ultravioleta/azul.</li>
-            <li>Clique em <b>Iniciar Otimização</b>.</li>
+            <li><b>Mapa de Erro:</b> mostra o "vale" de erro para dois parâmetros — ajuda a enxergar mínimos locais.</li>
+            <li><b>Lab Virtual:</b> brinque com os modelos e sliders para ver como cada parâmetro muda o espectro.</li>
         </ul>
 
         <hr>
-        <h3 style='color: #27ae60;'>💡 Resumo Visual</h3>
-        <p><b>Slider:</b> É a sua Lupa. Diz ao computador "ignore o resto e olhe só para essa parte do gráfico para fazer as contas".</p>
-        <p><b>Cadeado (Lock):</b> Diz ao computador "este número já está perfeito, não altere ele enquanto tenta melhorar o resto".</p>
+        <h3 style='color: #27ae60;'>Resumo dos conceitos</h3>
+        <p><b>Pesos espectrais:</b> dizem ao otimizador em qual região do espectro focar as contas.</p>
+        <p><b>Cadeado (Lock):</b> diz ao otimizador "este número já está bom, não altere enquanto ajusta o resto".</p>
         """
         
         browser.setHtml(html_content)

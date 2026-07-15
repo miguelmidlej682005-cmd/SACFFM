@@ -1,4 +1,3 @@
-import os
 import numpy as np
 import datetime
 import traceback
@@ -6,9 +5,9 @@ from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QGroupBox, QFrame, QTextEdit,
     QFileDialog, QTabWidget, QMessageBox, QListWidget,
-    QDoubleSpinBox, QComboBox, QSlider, QSizePolicy
+    QDoubleSpinBox, QComboBox
 )
-from PyQt5.QtCore import QThread, Qt
+from PyQt5.QtCore import QThread
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
@@ -20,6 +19,7 @@ from core.physics import compute_complex_index
 from core.pre_analysis import estimate_initial_params
 from gui.mapping_dialog import MappingDialog
 from gui.simulator import SimulatorWindow
+from gui.help_dialog import HelpDialog
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -56,6 +56,7 @@ class AnalisadorMulticamada(QMainWindow):
         self.data_sub           = None
         self.substrate_nk_cache = None
         self.worker             = None
+        self.worker_thread      = None
         self.last_results       = None
         self.layers             = []
         self._weight_line       = None   # linha de pesos no gráfico T
@@ -216,8 +217,12 @@ class AnalisadorMulticamada(QMainWindow):
         self.btn_sim = QPushButton("Lab Virtual")
         self.btn_sim.setStyleSheet("")
         self.btn_sim.clicked.connect(self.open_simulator)
+        self.btn_help = QPushButton("Ajuda")
+        self.btn_help.setStyleSheet("")
+        self.btn_help.clicked.connect(self.open_help)
         h_tools.addWidget(self.btn_map)
         h_tools.addWidget(self.btn_sim)
+        h_tools.addWidget(self.btn_help)
 
         self.btn_stop = QPushButton("Parar")
         self.btn_stop.clicked.connect(self.stop_optimization)
@@ -354,7 +359,7 @@ class AnalisadorMulticamada(QMainWindow):
         )
         self.ax_T.legend()
         self.tab_T['canvas'].draw()
-        self.log(f"Pesos visualizados no gráfico de transmissão.")
+        self.log("Pesos visualizados no gráfico de transmissão.")
 
     # ──────────────────────────────────────────────────────────────────
     # Utilitários de layout
@@ -408,6 +413,13 @@ class AnalisadorMulticamada(QMainWindow):
             self.sim_window.show()
         except Exception as e:
             self.log(f"Erro ao abrir simulador: {e}")
+
+    def open_help(self):
+        try:
+            dlg = HelpDialog(self)
+            dlg.exec_()
+        except Exception as e:
+            self.log(f"Erro ao abrir ajuda: {e}")
 
     # ──────────────────────────────────────────────────────────────────
     # Gerenciamento de camadas
@@ -488,7 +500,10 @@ class AnalisadorMulticamada(QMainWindow):
                         continue
                 if delimiter:
                     break
-            data = np.loadtxt(path, delimiter=delimiter, skiprows=start_row)
+            # Para arquivos separados por espaco, delimiter=None faz o numpy
+            # tratar qualquer sequencia de espacos como um unico separador.
+            load_delim = None if delimiter == ' ' else delimiter
+            data = np.loadtxt(path, delimiter=load_delim, skiprows=start_row)
             data = data[data[:, 0].argsort()]
 
             if ftype == 'film':
@@ -587,9 +602,16 @@ class AnalisadorMulticamada(QMainWindow):
                 pass
         return (np.full_like(lam, 1.5), np.zeros_like(lam))
 
+    def _is_busy(self):
+        """True se ja existe uma otimizacao rodando."""
+        return self.worker_thread is not None and self.worker_thread.isRunning()
+
     def start_optimization(self):
         if self.data_film is None or not self.layers:
             QMessageBox.warning(self, "Erro", "Carregue o filme e adicione camadas.")
+            return
+        if self._is_busy():
+            QMessageBox.information(self, "Aguarde", "Ja existe um ajuste em andamento.")
             return
 
         lam    = self.data_film[:, 0]
@@ -601,13 +623,12 @@ class AnalisadorMulticamada(QMainWindow):
 
         # Informa ao usuário quais travas estão ativas
         phase = self.combo_phase.currentText()
-        n_frozen_phase  = sum(1 for (_, k) in frozen_set
-                              if any(k == pk for pk in ABSORPTION_PARAM_NAMES))
         n_frozen_manual = sum(len(l.get('locked_params', set())) for l in self.layers)
         self.log(f"Estratégia: {phase}")
         self.log(f"Travados manual: {n_frozen_manual} | Por fase: {len(frozen_set)-n_frozen_manual}")
 
         self.btn_fit.setEnabled(False)
+        self.btn_auto.setEnabled(False)
         self.worker_thread = QThread()
         self.worker = OptimizationWorker(
             target_T           = self.data_film[:, 1] / 100.0,
@@ -632,6 +653,9 @@ class AnalisadorMulticamada(QMainWindow):
         """Roda as duas fases automaticamente, sem intervencao do usuario."""
         if self.data_film is None or not self.layers:
             QMessageBox.warning(self, "Erro", "Carregue o filme e adicione camadas.")
+            return
+        if self._is_busy():
+            QMessageBox.information(self, "Aguarde", "Ja existe um ajuste em andamento.")
             return
 
         lam    = self.data_film[:, 0]
@@ -665,8 +689,10 @@ class AnalisadorMulticamada(QMainWindow):
         self.layers = res['final_layers']
         self.update_layer_list()
 
-        self.line_fit.set_data(self.data_film[:, 0], res['T_sim'] * 100)
-        self.tab_T['canvas'].draw()
+        # T_sim pode vir None quando a otimizacao foi interrompida ou deu erro.
+        if res.get('T_sim') is not None:
+            self.line_fit.set_data(self.data_film[:, 0], res['T_sim'] * 100)
+            self.tab_T['canvas'].draw()
 
         self.ax_n.clear(); self.ax_k.clear(); self.ax_a.clear()
         lam = self.data_film[:, 0]
@@ -694,7 +720,10 @@ class AnalisadorMulticamada(QMainWindow):
                 lock_mark = " [trav.]" if k in locked else ""
                 self.log(f"      {k}: {v:.4f}{lock_mark}")
 
-        self.worker_thread.quit()
+        # Encerra a thread de forma limpa (evita "QThread destroyed while running").
+        if self.worker_thread is not None:
+            self.worker_thread.quit()
+            self.worker_thread.wait()
         self.btn_fit.setEnabled(True)
         if hasattr(self, 'btn_auto'):
             self.btn_auto.setEnabled(True)

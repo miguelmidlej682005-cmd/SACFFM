@@ -7,7 +7,7 @@ from core.physics import transfer_matrix_multilayer, compute_complex_index
 # Parâmetros considerados "de absorção UV" — travados na Fase 1 (IR Focus)
 ABSORPTION_PARAM_NAMES = {
     'A', 'Egap', 'C_alarg', 'k_amp', 'k_exp',
-    'fator_plasma', 'gama_colis', 'f', 'alarg_$\\Gamma$'
+    'fator_plasma', 'gama_colis', 'f', 'alarg_gamma'
 }
 
 class OptimizationWorker(QObject):
@@ -186,6 +186,10 @@ class OptimizationWorker(QObject):
         except Exception as e:
             self.log.emit(f"Erro Crítico no Worker: {e}")
             self.log.emit(traceback.format_exc())
+            # Sinaliza o fim mesmo com erro, para reabilitar a interface.
+            self.finished.emit({
+                'final_layers': self.layers, 'T_sim': None, 'mse': float('nan')
+            })
 
     # ------------------------------------------------------------------
     def callback_de(self, xk, convergence=None):
@@ -224,7 +228,7 @@ class OptimizationWorker(QObject):
 
 # Parametros que pertencem a absorcao (travados na Fase 1, livres na Fase 2)
 _ABSORB = {'A', 'Egap', 'C_alarg', 'k_amp', 'k_exp',
-           'fator_plasma', 'gama_colis', 'f', 'alarg_$\\Gamma$'}
+           'fator_plasma', 'gama_colis', 'f', 'alarg_gamma'}
 
 # Parametros de fundo dielétrico (livres na Fase 1, travados na Fase 2)
 _BACKGROUND = {'permissiv_fundo', 'eps_inf'}
@@ -503,6 +507,12 @@ class TwoPhaseWorker(QObject):
             )
 
             if not self.is_running:
+                # Interrompido pelo usuario: emite o resultado parcial da Fase 1
+                # para que a interface volte ao normal (senao os botoes ficam travados).
+                self.log.emit("Interrompido pelo usuario apos a Fase 1.")
+                self.finished.emit({
+                    'final_layers': layers1, 'T_sim': T1, 'mse': mse1
+                })
                 return
 
             # ── Fase 2: modelo optico ─────────────────────────────────
@@ -531,3 +541,7 @@ class TwoPhaseWorker(QObject):
         except Exception as e:
             self.log.emit(f"Erro no TwoPhaseWorker: {e}")
             self.log.emit(traceback.format_exc())
+            # Mesmo em caso de erro, sinaliza o fim para reabilitar a interface.
+            self.finished.emit({
+                'final_layers': self.layers, 'T_sim': None, 'mse': float('nan')
+            })

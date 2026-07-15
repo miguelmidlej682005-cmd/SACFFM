@@ -1,0 +1,84 @@
+# Notas do projeto — SACFFM
+
+> Arquivo de contexto para eu (Claude) me situar rapidamente em conversas futuras.
+> Basta apontar este arquivo num próximo chat.
+
+> **INSTRUÇÃO PERMANENTE PARA O CLAUDE:** Mantenha este arquivo atualizado.
+> A cada mudança grande no código feita nesta conversa, adicione uma entrada nova
+> na seção "Histórico de mudanças" (no final do arquivo), com data, o que mudou e por quê.
+> O objetivo é que o Miguel possa trocar de chat a qualquer momento e o novo chat
+> entenda o estado atual e o histórico do projeto só lendo este arquivo.
+
+## O projeto
+
+- **Nome do repositório:** SACFFM (privado no GitHub).
+- **Tipo:** projeto Python com interface gráfica (pasta `ProjetoMulticamadaV2`).
+- **Estrutura principal:** `core/`, `data/`, `gui/`, `workers/`, e `main.py` (arquivo de entrada).
+
+## Onde ficam as coisas
+
+- **Pasta de trabalho oficial (usar esta):** `C:\Users\Miguel\Documents\GITHUB\SACFFM`
+  - Foi clonada do GitHub e está conectada — é aqui que o commit/push funciona.
+- **Pasta antiga (desconectada, pode ignorar/apagar):** `C:\Users\Miguel\Documents\VersãoRecenteICLPP\ProjetoMulticamadaV2`
+
+## Como eu envio mudanças pro GitHub (fluxo definido)
+
+Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o código:
+
+1. Abrir o GitHub Desktop.
+2. Escrever um resumo curto da mudança na caixa embaixo à esquerda.
+3. Clicar em **Commit to main**.
+4. Clicar em **Push origin** (no topo).
+
+## Decisões e configurações já feitas
+
+- **Repositório é privado** — só eu vejo. (Para conferir/mudar: GitHub → Settings → General → Change visibility.)
+- **`.gitignore` já configurado** — ignora automaticamente: `__pycache__`, ambientes virtuais (`venv`, `.venv`), pastas de build, a pasta `data/Downloads/` e arquivos de mídia grandes (`.mkv`, `.mp4`, `.avi`).
+- **Cache do Python (`__pycache__`) já foi removido** do repositório.
+
+## Coisas que NÃO devem subir pro GitHub
+
+- Cache do Python (`__pycache__`) — já coberto pelo `.gitignore`.
+- Arquivos grandes de mídia / a pasta `data/Downloads/` (tinha um arquivo de filme `.mkv` lá) — já coberto pelo `.gitignore`.
+- Qualquer senha, chave ou token — nunca colocar direto no código.
+
+## Limitações técnicas conhecidas
+
+- O ambiente do Claude **não consegue rodar git direto** nas pastas do Windows (o "mount" corrompe os arquivos internos do git). Por isso os commits/push são feitos por mim pelo **GitHub Desktop**, não pelo Claude.
+- Não existe (por enquanto) um conector oficial do GitHub para o Claude dar push sozinho.
+
+## Como o Claude ajuda neste projeto
+
+- Preparar/editar arquivos na pasta `SACFFM` (código, `.gitignore`, etc.).
+- Depois eu (Miguel) faço commit + push pelo GitHub Desktop.
+
+## Histórico de mudanças
+
+> Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
+
+### 2026-07-15 — Revisão de código: correção de bugs e limpeza
+Revisão completa dos ~2.600 linhas do `ProjetoMulticamadaV2`. A sintaxe estava OK e a física funciona; as correções foram de robustez, interface e limpeza:
+
+- **Interface travava ao parar o "Ajuste Automático (2 Fases)"** (`workers/optimizer.py`): o `TwoPhaseWorker` saía sem emitir `finished`, deixando os botões desabilitados para sempre. Agora emite o resultado parcial ao ser interrompido, e também emite `finished` em caso de erro (nos dois workers).
+- **Dois ajustes ao mesmo tempo** (`gui/main_window.py`): o botão "Ajuste Automático" não era bloqueado durante um ajuste manual. Adicionado guard `_is_busy()` e desabilitação cruzada dos botões.
+- **Thread encerrada sem `wait()`** (`gui/main_window.py`): risco do crash "QThread destroyed while running". Agora chama `quit()` + `wait()`.
+- **`done()` robusto**: trata `T_sim = None` (interrupção/erro) sem quebrar o gráfico.
+- **Pré-análise** (`core/pre_analysis.py`): `estimate_substrate_n` agora protege contra faixa de dados vazia (evitava `nan` silencioso no índice do substrato).
+- **Leitura de CSV separado por espaço** (`gui/main_window.py`): usa `delimiter=None` para tratar múltiplos espaços corretamente.
+- **Guia de Ajuda religado** (`gui/help_dialog.py` + `main_window.py`): o texto descrevia uma interface antiga; foi reescrito para a UI atual (fases/pesos) e agora há um botão **Ajuda** no painel 4 (antes o diálogo existia mas era inacessível).
+- **Parâmetro renomeado**: `'alarg_$\Gamma$'` → `'alarg_gamma'` (chave com LaTeX embutido era frágil). Alterado de forma consistente em `physics.py`, `materials.py` e `optimizer.py`.
+- **Limpeza**: removidos imports não usados (`os`, `QSlider`, `QSizePolicy`, `Qt`, `traceback`, `sys`), variável morta `n_frozen_phase`, f-strings sem placeholder, e `except:` "pelados" viraram `except Exception:`.
+
+Pendências deixadas para o usuário decidir (não alteradas):
+- `core/recipes.py` continua sem uso (código morto) — pode ser apagado no Explorador. Não consegui apagá-lo daqui (limitação do sistema de arquivos).
+- Modelo Wemple: `k` cresce exponencialmente no UV (fisicamente estranho, mas não quebra).
+
+Nota técnica: a verificação por `py_compile` no ambiente do Claude não roda de forma confiável porque o mount serve versões truncadas dos arquivos recém-editados; a validação foi feita lendo os arquivos direto no host e testando a física isoladamente.
+
+### 2026-07-14 — Configuração inicial do controle de versão
+- Repositório GitHub **SACFFM** definido como privado.
+- Projeto (`ProjetoMulticamadaV2`) clonado para `Documents\GITHUB\SACFFM` via GitHub Desktop — passou a ser a pasta de trabalho oficial.
+- Criado o `.gitignore` (ignora `__pycache__`, ambientes virtuais, builds, `data/Downloads/` e mídia grande).
+- Removido o `__pycache__` que estava versionado por engano.
+- Definido o fluxo de trabalho: editar código → **Commit to main** → **Push origin** no GitHub Desktop.
+- Criado este arquivo `NOTAS.md` como memória do projeto entre chats.
