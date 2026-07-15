@@ -280,7 +280,19 @@ class TwoPhaseWorker(QObject):
         nd_optical = self.pre.get('nd_optical')
         n_min_fis  = 2.0   # n minimo fisico para semicondutor de gap largo
         n_max_fis  = 3.8   # n maximo fisico
-        if nd_optical:
+
+        # Indice do filme estimado por Swanepoel (mediana das franjas).
+        # Quando disponivel, ancora a espessura E o indice, evitando que o
+        # otimizador caia numa solucao espuria de baixo n / baixa espessura.
+        n_fr = list(self.pre.get('n_at_fringes', {}).values())
+        self.n_film_est = float(np.median(n_fr)) if n_fr else None
+
+        if nd_optical and self.n_film_est:
+            # d ancorado no produto optico n*d usando o n estimado (robusto)
+            d_center = nd_optical / self.n_film_est
+            d_min = d_center * 0.75
+            d_max = d_center * 1.25
+        elif nd_optical:
             d_min = nd_optical / n_max_fis
             d_max = nd_optical / n_min_fis
         else:
@@ -290,11 +302,17 @@ class TwoPhaseWorker(QObject):
         # Garante que d_est esta dentro dos bounds fisicos
         d_est = np.clip(d_est, d_min, d_max)
 
-        # permissiv_fundo: lower bound fisico garantindo n >= n_min_fis
-        # Com KK adicionando ~0.8-1.0 em eps1 (calculado numericamente),
-        # eps_inf_min = n_min^2 - 1.0 (margem conservadora)
-        eps_inf_min = max(2.5, n_min_fis**2 - 1.5)   # = max(2.5, 2.5) = 2.5
-        eps_inf_max = 12.0
+        # permissiv_fundo (~ n^2 na regiao transparente, com A travado no minimo).
+        # Se temos o n de Swanepoel, apertamos os bounds em torno de n_est^2;
+        # senao, usamos o lower bound fisico conservador.
+        if self.n_film_est:
+            eps_inf_center = self.n_film_est ** 2
+            eps_inf_min    = max(2.5, (self.n_film_est - 0.25) ** 2)
+            eps_inf_max    = min(12.0, (self.n_film_est + 0.35) ** 2)
+        else:
+            eps_inf_center = None
+            eps_inf_min = max(2.5, n_min_fis**2 - 1.5)   # = max(2.5, 2.5) = 2.5
+            eps_inf_max = 12.0
 
         # Copia profunda e aplica bounds informados
         self.layers = []
@@ -319,7 +337,10 @@ class TwoPhaseWorker(QObject):
                 elif k in ('permissiv_fundo', 'eps_inf'):
                     mn = eps_inf_min
                     mx = eps_inf_max
-                    v  = max(mn, min(v, mx))
+                    if eps_inf_center is not None:
+                        v = float(np.clip(eps_inf_center, mn, mx))
+                    else:
+                        v = max(mn, min(v, mx))
                     l['params'][k] = v
                 elif k == 'fator_plasma':
                     mx = min(mx, 1.5)
