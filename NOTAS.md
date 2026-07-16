@@ -60,6 +60,13 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-07-15 — Ajuste fino: filmes finos + dispersão (10/10 amostras boas)
+Corrigidos os 3 fits que ainda saíam estranhos:
+- Filmes finos de 30min (TM42, TM48): a espessura ia alta demais e inventava uma franja inexistente. Agora, quando a pré-análise não acha franjas, o fallback LIMITA a espessura a [40, 250] nm (filme fino não pode ter franjas). Resultado: TM42 d=112 (gab 113), TM48 d=159 (gab 164).
+- Filme espesso TM49: as franjas saíam de fase nos λ longos por dispersão n(λ) levemente errada. Afrouxados os bounds de permissiv_fundo (dispersão) de ±0.5/0.35 para ±0.65/0.5. MSE 7e-3 → 4.1e-4.
+
+Ambas as mudanças em `experimental/ajuste_experimental.py`. Lote completo (fits_monocamadas_v4/): TODAS as 10 monocamadas com erro de espessura ~2%, Egap ~0.12eV do gabarito, MSE médio 8.8e-4 (máx 3.1e-3). Pipeline de monocamadas considerado maduro.
+
 ### 2026-07-15 — Cauda de Urbach implementada (fecha a borda de absorção)
 Adicionada a cauda de Urbach (absorção exponencial abaixo do gap) em `experimental/physics_rugosidade.py` (`indice_com_urbach`) e como parâmetros de ajuste (`k_urbach`, `E_urbach`) em `ajuste_experimental.py`. Isso adiciona k>0 abaixo do gap, suavizando a borda de absorção e amortecendo as franjas espúrias que sobravam em 300-450nm.
 

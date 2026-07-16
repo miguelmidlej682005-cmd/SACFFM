@@ -34,7 +34,7 @@ from scipy.optimize import differential_evolution, least_squares
 from scipy.interpolate import interp1d
 
 from core.physics import compute_complex_index
-from core.pre_analysis import estimate_initial_params
+from core.pre_analysis import estimate_initial_params, estimate_egap
 from experimental.physics_rugosidade import transmissao_rugosa, substrato_n_2superficies
 
 MODEL = 'Tauc-Lorentz (Semicondutor)'
@@ -95,15 +95,22 @@ def ajustar(film_csv, sub_csv, gabarito_csv=None, saida='comparacao_experimental
 
     # pré-análise
     pre = estimate_initial_params(lam, T_film, np.interp(lam, sub[:, 0], sub[:, 1] / 100.0))
-    if not pre.get('n_at_fringes'):
-        print('Pré-análise sem franjas suficientes; abortando.')
-        return
-    n_est = float(np.median(list(pre['n_at_fringes'].values())))
-    ee = pre['egap_estimate']
-    nd = pre['nd_optical'] or (n_est * (pre['d_estimate'] or 300.0))
-    d_c = nd / n_est
-    print(f"Pré-análise: d~{pre['d_estimate']}nm | n_franjas~{n_est:.2f} | "
-          f"Egap~{ee}eV | nd_óptico~{nd:.0f}")
+    if pre.get('n_at_fringes'):
+        n_est = float(np.median(list(pre['n_at_fringes'].values())))
+        ee = pre['egap_estimate']
+        nd = pre['nd_optical'] or (n_est * (pre['d_estimate'] or 300.0))
+        d_c = nd / n_est
+        d_lo, d_hi = d_c * 0.55, d_c * 1.50
+        print(f"Pré-análise: d~{pre['d_estimate']}nm | n_franjas~{n_est:.2f} | "
+              f"Egap~{ee}eV | nd_óptico~{nd:.0f}")
+    else:
+        # Filme fino sem franjas resolvíveis: espessura pequena (limitada), Egap
+        # pela borda de absorção. Sem o cap, o otimizador acha uma solução espessa
+        # falsa que inventa uma franja inexistente.
+        ee = estimate_egap(lam, T_film)[0] or 3.7
+        n_est = 2.35
+        d_lo, d_hi = 40.0, 250.0
+        print(f"Pré-análise sem franjas (filme fino): Egap~{ee}eV | d limitado a [{d_lo:.0f}, {d_hi:.0f}] nm")
 
     base = dict(permissiv_fundo=n_est ** 2, A=1.0, E0_pico=ee + 1.5,
                 C_alarg=1.5, Egap=ee, fator_plasma=0.0, gama_colis=0.1,
@@ -115,8 +122,11 @@ def ajustar(film_csv, sub_csv, gabarito_csv=None, saida='comparacao_experimental
     # gerando ajustes lisos e sem sentido físico. Rugosidade também limitada.
     # k_u/Eu = cauda de Urbach (absorção exponencial abaixo do gap): suaviza a
     # borda de absorção e amortece as franjas espúrias nessa região.
-    lo = np.array([max(2.5, (n_est - 0.5) ** 2), 1, ee + 0.3, 0.1, ee - 0.20, 0.01, d_c * 0.55,  0.0,  0.0, 0.0,  0.03])
-    hi = np.array([(n_est + 0.3) ** 2,         150, ee + 6.0, 6.0, ee + 0.20, 1.0, d_c * 1.50, 40.0, 18.0, 0.15, 0.60])
+    # Dispersão (permissiv_fundo ~ n²) com folga um pouco maior: bounds apertados
+    # demais deixavam n(λ) com inclinação levemente errada nos filmes espessos,
+    # fazendo as franjas saírem de fase nos λ longos.
+    lo = np.array([max(2.5, (n_est - 0.65) ** 2), 1, ee + 0.3, 0.1, ee - 0.20, 0.01, d_lo,  0.0,  0.0, 0.0,  0.03])
+    hi = np.array([(n_est + 0.50) ** 2,         150, ee + 6.0, 6.0, ee + 0.20, 1.0, d_hi, 40.0, 18.0, 0.15, 0.60])
 
     def unpack(x):
         p = dict(base)
