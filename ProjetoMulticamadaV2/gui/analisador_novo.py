@@ -30,7 +30,7 @@ from core.physics import compute_complex_index
 # Ferramentas avancadas (reaproveitadas do app antigo)
 from gui.layer_editor import LayerEditorDialog
 from gui.simulator import SimulatorWindow
-from gui.mapping_dialog import MappingDialog
+from gui.mapa_erro import MapaErroDialog
 from gui.help_dialog import HelpDialog
 from workers.optimizer import OptimizationWorker
 from data.materials import MODEL_CONFIGS
@@ -401,14 +401,18 @@ class Analisador(QMainWindow):
             QMessageBox.critical(self, 'Erro', str(ex))
 
     def abrir_mapa_erro(self):
-        if self.data_film is None or not self.layers:
+        if self.resultado is None or 'permissiv_fundo' not in self.resultado.get('params', {}):
             QMessageBox.information(self, 'Info',
-                'Carregue um filme e configure/ajuste um modelo primeiro.')
+                'Rode o AJUSTE AUTOMATICO primeiro. O mapa de erro explora o espaco '
+                'de parametros em torno do ajuste (modelo Tauc-Lorentz).')
             return
         lam = self.data_film[:, 0]
-        nk_sub = self._n_sub_para(lam)
+        T_film = self.data_film[:, 1] / 100.0
+        n_sub, k_sub = self._n_sub_para(lam)
+        r = self.resultado
         try:
-            MappingDialog(self, self.layers, self.data_film, nk_sub).exec_()
+            MapaErroDialog(self, lam, T_film, n_sub, k_sub,
+                           r['params'], r.get('delta_d', 0.0)).exec_()
         except Exception as ex:
             QMessageBox.critical(self, 'Erro', str(ex))
 

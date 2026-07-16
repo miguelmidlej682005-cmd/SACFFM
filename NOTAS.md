@@ -60,6 +60,22 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-07-16 — Mapa de Erro reformulado (gui/mapa_erro.py)
+Novo mapa de erro util de verdade, para a GUI nova (o antigo gui/mapping_dialog.py
+segue intacto para o app antigo). MapaErroDialog:
+- usa a MESMA fisica do ajuste (matriz corrigida + Urbach, via core.motor_ajuste),
+  entao o mapa corresponde ao que o motor ve;
+- faixas dos eixos AUTOMATICAS em torno do valor ajustado (editaveis);
+- marca o PONTO AJUSTADO (estrela) e o MINIMO do grid (x) -> ve se o ajuste caiu
+  no minimo real ou num local;
+- metrica selecionavel (RMS total ou por regiao borda/visivel/NIR);
+- CORTES 1D pelo ponto ajustado (sensibilidade/incerteza de cada parametro; vale
+  estreito=bem determinado, largo=mal determinado, diagonal no 2D=correlacao);
+- exportar figura (PNG) e grid (CSV); calculo em thread com barra de progresso.
+Validado no TM36: a estrela coincide com o minimo do grid (fit no minimo real),
+vale espessura-Egap levemente diagonal (correlacao). Religado na GUI nova
+(abrir_mapa_erro passa a usar MapaErroDialog; exige um Ajuste Automatico antes).
+
 ### 2026-07-16 — Interface NOVA + motor de ajuste + correção do índice do substrato
 - **Bug encontrado e corrigido — índice do substrato:** a fórmula usada era de
   UMA superfície (4s/(s+1)²), que infla o n. O correto para uma lâmina (2
