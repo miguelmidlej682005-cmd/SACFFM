@@ -60,6 +60,34 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-07-16 — Interface NOVA + motor de ajuste + correção do índice do substrato
+- **Bug encontrado e corrigido — índice do substrato:** a fórmula usada era de
+  UMA superfície (4s/(s+1)²), que infla o n. O correto para uma lâmina (2
+  superfícies) é n = (1+√(1−T²))/T. Corrigido em `experimental/physics_rugosidade.py`.
+  Descoberta relacionada: a queda de T do substrato no NIR é PERDA, não índice —
+  qualquer inversão a transforma em n subindo (~2.0), o que estraga o ajuste do
+  filme. Para vidro, um n constante ~1.51 dá o melhor ajuste (TM36: RMS total 1.9%
+  vs 4.1% com o substrato "invertido"). Por isso a GUI deixa isso opcional.
+- **Novo motor `core/motor_ajuste.py`:** ajuste de monocamada headless (arrays in,
+  resultados out) reunindo física corrigida + Urbach + Δd + avaliação por região.
+  Inclui `MotorWorker` (QThread) para a GUI. Testado no TM36: RMS total 1.9%.
+- **Nova interface `gui/analisador_novo.py` + `analisador.py` (entrada):** estilo
+  laboratório, sóbria, sem emoji. Tem: carregar filme/substrato; escolha do
+  substrato (vidro/constante vs derivar do medido); ajuste automático em thread;
+  resultados com erro POR REGIÃO; seletor de 4 visualizações (Transmitância,
+  Índice n/k, Absorção α, Resíduo por região) com barra de zoom/salvar; log;
+  exportar dados (CSV) e gráfico (PNG). A interface antiga (`main.py`) segue intacta.
+- Verificação: todos os .py novos compilam; motor validado headless. Não consegui
+  RENDERIZAR a janela aqui (sandbox sem PyQt5/tela) — testar rodando `python
+  analisador.py`.
+- **Ferramentas avancadas religadas** na GUI nova, atras do botao "Outras
+  ferramentas" (grupo "6. Avancado"): Configurar modelo / travar parametros
+  (LayerEditorDialog — escolher modelo e travar cada parametro), Ajuste manual
+  (OptimizationWorker respeitando modelo + travas), Laboratorio Virtual
+  (SimulatorWindow), Mapa de Erro (MappingDialog) e Ajuda (HelpDialog). Apos o
+  Ajuste Automatico, a camada ajustada fica guardada e alimenta essas ferramentas.
+  O resultado do ajuste manual tambem popula as 4 visualizacoes + erro por regiao.
+
 ### 2026-07-16 — Multicamadas consolidadas + revisão de bugs
 Fechada a frente de multicamadas (heteroestruturas GaN/AlGaN TM79-89).
 
