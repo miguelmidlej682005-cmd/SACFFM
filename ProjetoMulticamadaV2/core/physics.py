@@ -101,14 +101,18 @@ def transfer_matrix_multilayer(wavelengths_nm, layer_list, n_sub, k_sub):
         M11, M12, M21, M22 = new_M11, new_M12, new_M21, new_M22
 
     ns_complex = n_sub + 1j * k_sub
-    
-    den = (M11 * n0 * ns_complex) + (M12 * n0) + (M21 * ns_complex) + M22
+
+    # Formulacao padrao (Abeles/Macleod): [B;C] = M[1; ns]; T = 4 n0 Re(ns)/|n0 B + C|^2.
+    # (A versao anterior trocava os fatores n0/ns entre M11..M22, deixando os vales
+    #  das franjas ~2x fundos demais e a transmitancia media baixa demais.)
+    B = M11 + M12 * ns_complex
+    C = M21 + M22 * ns_complex
+    den = n0 * B + C
     #segurança final
     den = np.where(np.abs(den) < 1e-15, 1e-15, den)
     t_sys = 2 * n0 / den
     T_film_sub = np.abs(t_sys)**2 * np.real(ns_complex) / n0
-    num_r = (M11 * n0 * ns_complex) + (M12 * n0) - (M21 * ns_complex) - M22
-    r_sys = num_r / den
+    r_sys = (n0 * B - C) / den
     R_film_sub = np.abs(r_sys)**2
     R_sub_air = np.abs((ns_complex - 1)/(ns_complex + 1))**2
     #denominador da reflexão interna

@@ -81,12 +81,14 @@ def _finish(L, M11, M12, M21, M22, n_sub, k_sub):
     """Fecha o cálculo de T com correção incoerente do verso do substrato."""
     n0 = 1.0
     ns = n_sub + 1j * k_sub
-    den = (M11 * n0 * ns) + (M12 * n0) + (M21 * ns) + M22
+    # Formulacao padrao Abeles/Macleod: [B;C] = M[1; ns]; T = 4 n0 Re(ns)/|n0 B + C|^2.
+    B = M11 + M12 * ns
+    C = M21 + M22 * ns
+    den = n0 * B + C
     den = np.where(np.abs(den) < 1e-15, 1e-15, den)
     t = 2 * n0 / den
     T_fs = np.abs(t) ** 2 * np.real(ns) / n0
-    num_r = (M11 * n0 * ns) + (M12 * n0) - (M21 * ns) - M22
-    R_fs = np.abs(num_r / den) ** 2
+    R_fs = np.abs((n0 * B - C) / den) ** 2
     R_sa = np.abs((ns - 1) / (ns + 1)) ** 2
     df = 1 - R_fs * R_sa
     df = np.where(np.abs(df) < 1e-9, 1e-9, df)
