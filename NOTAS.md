@@ -60,6 +60,24 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-07-16 — Multicamadas consolidadas + revisão de bugs
+Fechada a frente de multicamadas (heteroestruturas GaN/AlGaN TM79-89).
+
+- Novo módulo `experimental/multicamada.py`: ajuste de multicamada na melhor
+  configuração (biblioteca de materiais das monocamadas; por camada ajusta
+  espessura + n_scale + k_urbach; E_urbach por amostra; objetivo com peso na
+  borda; avaliação por região borda/visível/NIR). Física Abelès/Macleod.
+- Resultados finais em `Documents/VersãoRecenteICLPP/fits_multicamadas_FINAL/`
+  (fit_*.png + _painel_final.png + resumo_final.csv). RMS por região típico:
+  borda ~2.5, visível ~3.3, NIR ~4 (%T).
+- Limites documentados (multicamada_experimentos.md): 4 camadas são degeneradas;
+  NIR ~5% é piso do modelo (nem peso/Urbach/dispersão/espessura resolvem).
+- **Revisão de bugs:** todos os .py compilam; a física corrigida está intacta em
+  core/physics.py E experimental/physics_rugosidade.py; teste de consistência
+  confirma que as 3 matrizes de transferência (core, physics_rugosidade,
+  multicamada) dão resultado IDÊNTICO (diff 0). Pyflakes só achou variáveis
+  redundantes cosméticas. Nenhum bug funcional.
+
 ### 2026-07-15 — Ajuste fino: filmes finos + dispersão (10/10 amostras boas)
 Corrigidos os 3 fits que ainda saíam estranhos:
 - Filmes finos de 30min (TM42, TM48): a espessura ia alta demais e inventava uma franja inexistente. Agora, quando a pré-análise não acha franjas, o fallback LIMITA a espessura a [40, 250] nm (filme fino não pode ter franjas). Resultado: TM42 d=112 (gab 113), TM48 d=159 (gab 164).
