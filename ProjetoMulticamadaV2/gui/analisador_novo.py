@@ -1,0 +1,494 @@
+"""
+analisador_novo.py — Interface nova (estilo laboratório) para o ajuste de
+monocamada. Usa o motor validado (core.motor_ajuste): física corrigida,
+Urbach, avaliação por região.
+
+Layout objetivo e sóbrio:
+  - painel esquerdo: dados, substrato, ajuste, resultados, exportação;
+  - painel direito: seletor de visualização + gráfico (com barra de zoom/salvar);
+  - rodapé: log.
+
+Rode a partir da raiz do projeto:  python analisador.py
+"""
+
+import os
+import numpy as np
+
+from PyQt5.QtCore import QThread
+from PyQt5.QtWidgets import (
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
+    QPushButton, QGroupBox, QComboBox, QDoubleSpinBox, QRadioButton,
+    QButtonGroup, QTextEdit, QFileDialog, QMessageBox, QFrame, QSizePolicy,
+    QMenu,
+)
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
+from matplotlib.figure import Figure
+
+from core.motor_ajuste import MotorWorker, erro_por_regiao
+from core.physics import compute_complex_index
+# Ferramentas avancadas (reaproveitadas do app antigo)
+from gui.layer_editor import LayerEditorDialog
+from gui.simulator import SimulatorWindow
+from gui.mapping_dialog import MappingDialog
+from gui.help_dialog import HelpDialog
+from workers.optimizer import OptimizationWorker
+from data.materials import MODEL_CONFIGS
+
+
+def carregar_csv(path):
+    """Lê CSV λ(nm),%T detectando cabeçalho/delimitador e vírgula decimal."""
+    linhas = open(path, encoding='utf-8', errors='ignore').readlines()
+    delim, ini = ',', 0
+    for i, ln in enumerate(linhas):
+        s = ln.strip()
+        if not s:
+            continue
+        for d in [',', '\t', ';', ' ']:
+            p = s.split(d)
+            if len(p) < 2:
+                continue
+            try:
+                float(p[0].replace(',', '.'))
+                delim, ini = d, i
+                break
+            except ValueError:
+                continue
+        else:
+            continue
+        break
+    xs, ys = [], []
+    for ln in linhas[ini:]:
+        s = ln.strip()
+        if not s:
+            continue
+        p = s.split(delim) if delim != ' ' else s.split()
+        if len(p) < 2:
+            continue
+        try:
+            xs.append(float(p[0].replace(',', '.')))
+            ys.append(float(p[1].replace(',', '.')))
+        except ValueError:
+            continue
+    d = np.column_stack([xs, ys])
+    return d[d[:, 0].argsort()]
+
+
+def n_substrato_medido(T_frac):
+    """n de lâmina (2 superfícies, sem absorção): n = (1+sqrt(1-T²))/T."""
+    T = np.clip(T_frac, 0.02, 0.999)
+    return np.clip((1.0 + np.sqrt(np.clip(1 - T ** 2, 0.0, None))) / T, 1.0, 4.0)
+
+
+VISTAS = ['Transmitancia', 'Indice (n, k)', 'Absorcao (alfa)', 'Residuo por regiao']
+
+
+class Analisador(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle('Analisador de Filmes Finos - Transmitancia')
+        self.resize(1250, 820)
+
+        self.data_film = None      # array (lam, %T)
+        self.data_sub = None       # array (lam, %T)
+        self.resultado = None      # dict do motor
+        self.layers = []           # camada(s) configurada(s) para ferramentas avancadas
+        self.thread = None
+        self.worker = None
+        self.sim_win = None
+
+        self._montar()
+
+    # ── Construção da interface ─────────────────────────────────────────
+    def _montar(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        raiz = QVBoxLayout(central)
+
+        topo = QHBoxLayout()
+        topo.addWidget(self._painel_esquerdo())
+        topo.addWidget(self._painel_direito(), 1)
+        raiz.addLayout(topo, 1)
+
+        # Log
+        gb_log = QGroupBox('Registro (log)')
+        l = QVBoxLayout(gb_log)
+        self.log_box = QTextEdit()
+        self.log_box.setReadOnly(True)
+        self.log_box.setFixedHeight(130)
+        l.addWidget(self.log_box)
+        raiz.addWidget(gb_log)
+
+    def _painel_esquerdo(self):
+        painel = QFrame()
+        painel.setFixedWidth(360)
+        v = QVBoxLayout(painel)
+
+        # 1. Dados
+        gb1 = QGroupBox('1. Dados de entrada')
+        g = QVBoxLayout(gb1)
+        self.btn_film = QPushButton('Carregar filme (.csv)')
+        self.btn_film.clicked.connect(self.carregar_filme)
+        self.lbl_film = QLabel('nenhum arquivo')
+        self.lbl_film.setStyleSheet('color:#555;')
+        self.btn_sub = QPushButton('Carregar substrato (.csv)')
+        self.btn_sub.clicked.connect(self.carregar_substrato)
+        self.lbl_sub = QLabel('nenhum arquivo (opcional)')
+        self.lbl_sub.setStyleSheet('color:#555;')
+        for wdg in (self.btn_film, self.lbl_film, self.btn_sub, self.lbl_sub):
+            g.addWidget(wdg)
+        v.addWidget(gb1)
+
+        # 2. Substrato
+        gb2 = QGroupBox('2. Indice do substrato')
+        g2 = QGridLayout(gb2)
+        self.rb_vidro = QRadioButton('Vidro / constante')
+        self.rb_vidro.setChecked(True)
+        self.rb_medido = QRadioButton('Derivar do medido')
+        self.grp_sub = QButtonGroup(self)
+        self.grp_sub.addButton(self.rb_vidro)
+        self.grp_sub.addButton(self.rb_medido)
+        self.spin_nsub = QDoubleSpinBox()
+        self.spin_nsub.setRange(1.0, 4.0)
+        self.spin_nsub.setSingleStep(0.01)
+        self.spin_nsub.setValue(1.51)
+        g2.addWidget(self.rb_vidro, 0, 0)
+        g2.addWidget(QLabel('n ='), 0, 1)
+        g2.addWidget(self.spin_nsub, 0, 2)
+        g2.addWidget(self.rb_medido, 1, 0, 1, 3)
+        dica = QLabel('Dica: para vidro, o valor constante (~1.51) costuma dar '
+                      'ajuste melhor; a queda de T do substrato no NIR e perda, '
+                      'nao indice.')
+        dica.setWordWrap(True)
+        dica.setStyleSheet('color:#666; font-size:8pt;')
+        g2.addWidget(dica, 2, 0, 1, 3)
+        v.addWidget(gb2)
+
+        # 3. Ajuste
+        gb3 = QGroupBox('3. Ajuste')
+        g3 = QVBoxLayout(gb3)
+        self.btn_fit = QPushButton('AJUSTE AUTOMATICO')
+        self.btn_fit.setStyleSheet('font-weight:bold; padding:8px;')
+        self.btn_fit.clicked.connect(self.iniciar_ajuste)
+        self.lbl_status = QLabel('pronto')
+        self.lbl_status.setStyleSheet('color:#555;')
+        g3.addWidget(self.btn_fit)
+        g3.addWidget(self.lbl_status)
+        v.addWidget(gb3)
+
+        # 4. Resultados
+        gb4 = QGroupBox('4. Resultados')
+        self.g4 = QGridLayout(gb4)
+        self._campos = {}
+        campos = [('espessura', 'Espessura (nm)'), ('egap', 'Egap (eV)'),
+                  ('n633', 'n (633 nm)'), ('rmsb', 'RMS borda (%T)'),
+                  ('rmsv', 'RMS visivel (%T)'), ('rmsn', 'RMS NIR (%T)'),
+                  ('rmst', 'RMS total (%T)')]
+        for i, (k, lbl) in enumerate(campos):
+            self.g4.addWidget(QLabel(lbl + ':'), i, 0)
+            val = QLabel('-')
+            val.setStyleSheet('font-weight:bold;')
+            self.g4.addWidget(val, i, 1)
+            self._campos[k] = val
+        v.addWidget(gb4)
+
+        # 5. Exportar
+        gb5 = QGroupBox('5. Exportar')
+        g5 = QVBoxLayout(gb5)
+        self.btn_csv = QPushButton('Exportar dados do ajuste (.csv)')
+        self.btn_csv.clicked.connect(self.exportar_csv)
+        self.btn_png = QPushButton('Exportar grafico atual (.png)')
+        self.btn_png.clicked.connect(self.exportar_png)
+        g5.addWidget(self.btn_csv)
+        g5.addWidget(self.btn_png)
+        v.addWidget(gb5)
+
+        # 6. Ferramentas avancadas
+        gb6 = QGroupBox('6. Avancado')
+        g6 = QVBoxLayout(gb6)
+        self.btn_tools = QPushButton('Outras ferramentas')
+        menu = QMenu(self)
+        menu.addAction('Configurar modelo / travar parametros', self.abrir_editor_camada)
+        menu.addAction('Ajuste manual (modelo + travas)', self.ajuste_manual)
+        menu.addSeparator()
+        menu.addAction('Laboratorio Virtual', self.abrir_lab_virtual)
+        menu.addAction('Mapa de Erro', self.abrir_mapa_erro)
+        menu.addSeparator()
+        menu.addAction('Ajuda (guia de uso)', self.abrir_ajuda)
+        self.btn_tools.setMenu(menu)
+        g6.addWidget(self.btn_tools)
+        v.addWidget(gb6)
+
+        v.addStretch()
+        return painel
+
+    def _painel_direito(self):
+        painel = QWidget()
+        v = QVBoxLayout(painel)
+        barra = QHBoxLayout()
+        barra.addWidget(QLabel('Visualizacao:'))
+        self.combo_vista = QComboBox()
+        self.combo_vista.addItems(VISTAS)
+        self.combo_vista.currentIndexChanged.connect(self.desenhar)
+        barra.addWidget(self.combo_vista)
+        barra.addStretch()
+        v.addLayout(barra)
+
+        self.fig = Figure()
+        self.canvas = FigureCanvas(self.fig)
+        self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.toolbar = NavigationToolbar(self.canvas, self)
+        v.addWidget(self.toolbar)
+        v.addWidget(self.canvas, 1)
+        return painel
+
+    # ── Dados ───────────────────────────────────────────────────────────
+    def carregar_filme(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Abrir filme', '', 'CSV (*.csv *.txt)')
+        if not path:
+            return
+        try:
+            self.data_film = carregar_csv(path)
+            self.lbl_film.setText(os.path.basename(path) + f'  ({len(self.data_film)} pts)')
+            self.log(f'Filme carregado: {os.path.basename(path)}')
+            self.desenhar()
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Falha ao ler o filme:\n{e}')
+
+    def carregar_substrato(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Abrir substrato', '', 'CSV (*.csv *.txt)')
+        if not path:
+            return
+        try:
+            self.data_sub = carregar_csv(path)
+            self.lbl_sub.setText(os.path.basename(path) + f'  ({len(self.data_sub)} pts)')
+            self.rb_medido.setChecked(True)
+            self.log(f'Substrato carregado: {os.path.basename(path)}')
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Falha ao ler o substrato:\n{e}')
+
+    def _n_sub_para(self, lam):
+        """Retorna (n_sub, k_sub) na grade do filme conforme a opcao escolhida."""
+        if self.rb_medido.isChecked() and self.data_sub is not None:
+            Ts = np.interp(lam, self.data_sub[:, 0], self.data_sub[:, 1]) / 100.0
+            return n_substrato_medido(Ts), np.zeros_like(lam)
+        return np.full_like(lam, self.spin_nsub.value()), np.zeros_like(lam)
+
+    # ── Ajuste ──────────────────────────────────────────────────────────
+    def iniciar_ajuste(self):
+        if self.data_film is None:
+            QMessageBox.warning(self, 'Atencao', 'Carregue um filme primeiro.')
+            return
+        if self.thread is not None and self.thread.isRunning():
+            QMessageBox.information(self, 'Aguarde', 'Ja existe um ajuste em andamento.')
+            return
+        lam = self.data_film[:, 0]
+        T_film = self.data_film[:, 1] / 100.0
+        n_sub, k_sub = self._n_sub_para(lam)
+
+        self.btn_fit.setEnabled(False)
+        self.lbl_status.setText('ajustando...')
+        self.thread = QThread()
+        self.worker = MotorWorker(lam, T_film, n_sub, k_sub)
+        self.worker.moveToThread(self.thread)
+        self.worker.log.connect(self.log)
+        self.worker.terminado.connect(self._ajuste_ok)
+        self.worker.erro.connect(self._ajuste_erro)
+        self.thread.started.connect(self.worker.run)
+        self.thread.start()
+
+    def _finalizar_thread(self):
+        if self.thread is not None:
+            self.thread.quit()
+            self.thread.wait()
+        self.btn_fit.setEnabled(True)
+
+    def _ajuste_ok(self, r):
+        self.resultado = r
+        # guarda uma camada Tauc-Lorentz com os parametros ajustados, para as ferramentas
+        self.layers = [self._camada_de_params('Tauc-Lorentz (Semicondutor)', r['params'])]
+        self._mostrar_resultado(r)
+        self.lbl_status.setText('concluido')
+        self._finalizar_thread()
+        self.desenhar()
+
+    def _mostrar_resultado(self, r):
+        p = r['params']; e = r['erros']
+        self._campos['espessura'].setText(f"{p.get('espessura', 0):.1f}")
+        self._campos['egap'].setText(f"{p['Egap']:.3f}" if 'Egap' in p else '-')
+        self._campos['n633'].setText(f"{np.interp(633, r['lam'], r['n']):.3f}")
+        self._campos['rmsb'].setText(f"{e['borda']:.2f}")
+        self._campos['rmsv'].setText(f"{e['visivel']:.2f}")
+        self._campos['rmsn'].setText(f"{e['NIR']:.2f}")
+        self._campos['rmst'].setText(f"{e['total']:.2f}")
+
+    def _ajuste_erro(self, msg):
+        self.lbl_status.setText('erro')
+        self.log('ERRO no ajuste: ' + msg)
+        self._finalizar_thread()
+
+    def _camada_de_params(self, model, params):
+        """Monta um dict de camada (com params_config) a partir de parametros ajustados."""
+        cfg = MODEL_CONFIGS.get(model, [])
+        pc = []
+        for (k, v, mn, mx) in cfg:
+            val = float(params.get(k, v))
+            pc.append((k, val, min(mn, val), max(mx, val)))
+        return {'model': model, 'ui_name': model, 'params': dict(params),
+                'params_config': pc, 'locked_params': set()}
+
+    # ── Ferramentas avancadas ───────────────────────────────────────────
+    def abrir_editor_camada(self):
+        atual = self.layers[0] if self.layers else None
+        try:
+            dlg = LayerEditorDialog(self, layer_data=atual)
+            if dlg.exec_():
+                self.layers = [dlg.get_layer_data()]
+                self.log(f"Modelo configurado: {self.layers[0].get('ui_name')} "
+                         f"({len(self.layers[0].get('locked_params', set()))} travados)")
+        except Exception as ex:
+            QMessageBox.critical(self, 'Erro', str(ex))
+
+    def ajuste_manual(self):
+        if self.data_film is None:
+            QMessageBox.warning(self, 'Atencao', 'Carregue um filme primeiro.')
+            return
+        if not self.layers:
+            QMessageBox.information(self, 'Info',
+                'Configure um modelo antes (Outras ferramentas -> Configurar modelo / travar parametros).')
+            return
+        if self.thread is not None and self.thread.isRunning():
+            QMessageBox.information(self, 'Aguarde', 'Ja existe um ajuste em andamento.')
+            return
+        lam = self.data_film[:, 0]
+        T_film = self.data_film[:, 1] / 100.0
+        n_sub, k_sub = self._n_sub_para(lam)
+        frozen = set()
+        for idx, ly in enumerate(self.layers):
+            for k in ly.get('locked_params', set()):
+                frozen.add((idx, k))
+        weight = np.ones_like(lam)
+        self.btn_fit.setEnabled(False)
+        self.lbl_status.setText('ajuste manual...')
+        self.thread = QThread()
+        self.worker = OptimizationWorker(T_film, lam, (n_sub, k_sub), self.layers, weight, frozen)
+        self.worker.moveToThread(self.thread)
+        self.worker.log.connect(self.log)
+        self.worker.finished.connect(self._manual_ok)
+        self.thread.started.connect(self.worker.run)
+        self.thread.start()
+
+    def _manual_ok(self, res):
+        lam = self.data_film[:, 0]
+        self.layers = res['final_layers']
+        ly = self.layers[0]
+        nk = compute_complex_index(lam, ly['model'], ly['params'])
+        alpha = 4 * np.pi * nk.imag / (lam * 1e-7)
+        T_fit = res['T_sim']
+        erros = erro_por_regiao(lam, T_fit, self.data_film[:, 1] / 100.0)
+        self.resultado = {'lam': lam, 'T_fit': T_fit, 'n': nk.real, 'k': nk.imag,
+                          'alpha': alpha, 'params': ly['params'], 'erros': erros}
+        self._mostrar_resultado(self.resultado)
+        self.lbl_status.setText('concluido (manual)')
+        self._finalizar_thread()
+        self.desenhar()
+
+    def abrir_lab_virtual(self):
+        try:
+            self.sim_win = SimulatorWindow(self)
+            self.sim_win.show()
+        except Exception as ex:
+            QMessageBox.critical(self, 'Erro', str(ex))
+
+    def abrir_mapa_erro(self):
+        if self.data_film is None or not self.layers:
+            QMessageBox.information(self, 'Info',
+                'Carregue um filme e configure/ajuste um modelo primeiro.')
+            return
+        lam = self.data_film[:, 0]
+        nk_sub = self._n_sub_para(lam)
+        try:
+            MappingDialog(self, self.layers, self.data_film, nk_sub).exec_()
+        except Exception as ex:
+            QMessageBox.critical(self, 'Erro', str(ex))
+
+    def abrir_ajuda(self):
+        try:
+            HelpDialog(self).exec_()
+        except Exception as ex:
+            QMessageBox.critical(self, 'Erro', str(ex))
+
+    # ── Gráficos ────────────────────────────────────────────────────────
+    def desenhar(self):
+        self.fig.clear()
+        ax = self.fig.add_subplot(111)
+        vista = self.combo_vista.currentText()
+
+        if self.data_film is not None:
+            lam = self.data_film[:, 0]
+            T = self.data_film[:, 1]
+        r = self.resultado
+
+        if vista == 'Transmitancia':
+            if self.data_film is not None:
+                ax.plot(lam, T, 'k.', ms=2, label='Experimental')
+            if r is not None:
+                ax.plot(r['lam'], r['T_fit'] * 100, 'r-', lw=1.3, label='Ajuste')
+            ax.set_ylabel('Transmitancia (%)')
+        elif vista == 'Indice (n, k)':
+            if r is not None:
+                ax.plot(r['lam'], r['n'], 'b-', label='n')
+                ax2 = ax.twinx()
+                ax2.plot(r['lam'], r['k'], 'r-', label='k')
+                ax2.set_ylabel('k', color='r')
+            ax.set_ylabel('n', color='b')
+        elif vista == 'Absorcao (alfa)':
+            if r is not None:
+                ax.plot(r['lam'], r['alpha'], 'g-')
+            ax.set_ylabel('alfa (cm^-1)')
+        elif vista == 'Residuo por regiao':
+            if r is not None and self.data_film is not None:
+                res = (T - r['T_fit'] * 100)
+                ax.plot(lam, res, 'm-', lw=0.9)
+                ax.axhline(0, color='k', lw=0.6)
+                for a, b, c in [(350, 460, '#ffe0b0'), (460, 750, '#d0f0d0'), (750, 1100, '#d0e0ff')]:
+                    ax.axvspan(a, b, color=c, alpha=0.4)
+                ax.set_ylabel('Residuo T (exp - ajuste) [%]')
+
+        ax.set_xlabel('Comprimento de onda (nm)')
+        ax.grid(True, linestyle='--', alpha=0.4)
+        h, lb = ax.get_legend_handles_labels()
+        if lb:
+            ax.legend(loc='best', fontsize=8)
+        self.fig.tight_layout()
+        self.canvas.draw()
+
+    # ── Exportação ──────────────────────────────────────────────────────
+    def exportar_csv(self):
+        if self.resultado is None:
+            QMessageBox.information(self, 'Info', 'Rode um ajuste antes de exportar.')
+            return
+        path, _ = QFileDialog.getSaveFileName(self, 'Salvar dados', 'ajuste.csv', 'CSV (*.csv)')
+        if not path:
+            return
+        r = self.resultado
+        lam = r['lam']
+        T_exp = np.interp(lam, self.data_film[:, 0], self.data_film[:, 1])
+        dados = np.column_stack([lam, T_exp, r['T_fit'] * 100, r['n'], r['k'], r['alpha']])
+        cab = 'lambda_nm,T_exp_%,T_ajuste_%,n,k,alfa_cm-1'
+        np.savetxt(path, dados, delimiter=',', header=cab, comments='')
+        self.log(f'Dados exportados: {os.path.basename(path)}')
+
+    def exportar_png(self):
+        path, _ = QFileDialog.getSaveFileName(self, 'Salvar grafico', 'grafico.png',
+                                              'PNG (*.png);;PDF (*.pdf)')
+        if not path:
+            return
+        self.fig.savefig(path, dpi=150, bbox_inches='tight')
+        self.log(f'Grafico exportado: {os.path.basename(path)}')
+
+    # ── Log ─────────────────────────────────────────────────────────────
+    def log(self, msg):
+        import datetime
+        ts = datetime.datetime.now().strftime('%H:%M:%S')
+        self.log_box.append(f'[{ts}] {msg}')

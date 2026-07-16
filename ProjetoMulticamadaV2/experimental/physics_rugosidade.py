@@ -154,9 +154,12 @@ def transmissao_rugosa(L, model, params, n_sub, k_sub,
 
 
 def substrato_n_2superficies(lam, T_percent):
-    """Índice do substrato pela fórmula correta de 2 superfícies T = 4s/(s+1)²."""
+    """Índice do substrato pela fórmula de LÂMINA com 2 superfícies (sem absorção):
+        T = 2n/(n²+1)  =>  n = (1 + sqrt(1 - T²)) / T
+    (A versão anterior usava 4s/(s+1)², que é de UMA superfície e inflava o n.)
+    Atenção: se o substrato tiver perda (ex.: T cai no NIR), esta inversão
+    atribui a perda ao índice. Para vidro, prefira um n constante ~1.5.
+    """
     T = np.clip(T_percent / 100.0, 0.02, 0.999)
-    b = -(4.0 / T - 2.0)
-    disc = np.clip(b ** 2 - 4.0, 0.0, None)
-    s = (-b + np.sqrt(disc)) / 2.0
-    return np.clip(s, 1.0, 4.0)
+    n = (1.0 + np.sqrt(np.clip(1.0 - T ** 2, 0.0, None))) / T
+    return np.clip(n, 1.0, 4.0)
