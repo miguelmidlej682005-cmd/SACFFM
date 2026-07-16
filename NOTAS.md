@@ -60,6 +60,17 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-07-15 — BUG DE FÍSICA CORRIGIDO na matriz de transferência (importante)
+Ao testar as monocamadas AlGaN, os ajustes de transmitância ficaram visivelmente ruins (curva ~20 pontos abaixo do experimental), apesar de Egap/n baterem. Diagnóstico: os bons Egap/n eram artefato das ancoragens; o ajuste real era ruim.
+
+Causa raiz encontrada: a fórmula de transmissão em `core/physics.py` (`transfer_matrix_multilayer`) trocava os fatores de índice n0/ns entre os elementos M11..M22 da matriz. No vale (quarto de onda) ela dava T=0.396 quando o correto (Abeles/Macleod) é 0.691 — **os vales das franjas ficavam ~2x fundos demais e a transmitância média ~20 pontos baixa**. Isso distorcia TODOS os ajustes e forçava o otimizador a compensar com n/espessura errados.
+
+Correção (formulação padrão): B = M11 + M12·ns ; C = M21 + M22·ns ; T = 4·n0·Re(ns)/|n0·B + C|². Aplicada em `core/physics.py` E em `experimental/physics_rugosidade.py`.
+
+Efeito: nos monocamadas o MSE caiu de ~4.5e-2 para ~1.1e-2 (4x), as franjas passaram a ter amplitude correta e o ajuste segue o experimental. Rugosidade deixou de ser necessária (basta Δd ~20nm físico). Resta um desvio na borda de absorção (~350-420nm) e o MSE ainda acima do gabarito (6e-5) — refinamento do modelo de borda é o próximo passo.
+
+Obs.: este fix altera o APP PRINCIPAL (core/physics.py), não só a versão experimental.
+
 ### 2026-07-15 — Processamento em lote + tentativa de ler .opju
 Contexto: usuário quer testar muitas amostras (TM35-49 monocamada e TM79-89 multicamada), medidas em transmitância sobre substrato transparente.
 

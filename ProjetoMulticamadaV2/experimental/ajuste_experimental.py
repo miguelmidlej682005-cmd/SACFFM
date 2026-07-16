@@ -62,8 +62,22 @@ def carregar(path):
         else:
             continue
         break
-    load_delim = None if delim == ' ' else delim
-    d = np.loadtxt(path, delimiter=load_delim, skiprows=inicio)
+    # parse manual: robusto a vírgula decimal (formato BR) e colunas extras/vazias
+    xs, ys = [], []
+    for ln in linhas[inicio:]:
+        ln = ln.strip()
+        if not ln:
+            continue
+        partes = ln.split(delim) if delim != ' ' else ln.split()
+        if len(partes) < 2:
+            continue
+        try:
+            x = float(partes[0].strip().replace(',', '.'))
+            y = float(partes[1].strip().replace(',', '.'))
+        except ValueError:
+            continue
+        xs.append(x); ys.append(y)
+    d = np.column_stack([xs, ys])
     d = d[np.isfinite(d[:, 0]) & np.isfinite(d[:, 1])]
     return d[d[:, 0].argsort()]
 
