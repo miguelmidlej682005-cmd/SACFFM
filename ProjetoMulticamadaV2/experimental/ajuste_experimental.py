@@ -106,17 +106,25 @@ def ajustar(film_csv, sub_csv, gabarito_csv=None, saida='comparacao_experimental
           f"Egap~{ee}eV | nd_óptico~{nd:.0f}")
 
     base = dict(permissiv_fundo=n_est ** 2, A=1.0, E0_pico=ee + 1.5,
-                C_alarg=1.5, Egap=ee, fator_plasma=0.0, gama_colis=0.1)
+                C_alarg=1.5, Egap=ee, fator_plasma=0.0, gama_colis=0.1,
+                k_urbach=0.0, E_urbach=0.1)
     keys = ['permissiv_fundo', 'A', 'E0_pico', 'C_alarg', 'Egap', 'gama_colis']
-    #        pf                        A    E0      C   Egap      gam   d        rug   Δd
-    lo = np.array([max(2.5, (n_est - 0.4) ** 2), 1, ee + 0.3, 0.1, ee - 0.15, 0.01, d_c * 0.7,  0.0,  0.0])
-    hi = np.array([(n_est + 0.2) ** 2,         150, ee + 6.0, 6.0, ee + 0.15, 1.0, d_c * 1.3, 120.0, 80.0])
+    #        pf                        A    E0      C   Egap      gam   d          rug   Δd    k_u   Eu
+    # Δd (espalhamento de espessura) é LIMITADO a ~18nm de propósito: sem cap, o
+    # otimizador o usa para "achatar" as franjas e esconder uma espessura errada,
+    # gerando ajustes lisos e sem sentido físico. Rugosidade também limitada.
+    # k_u/Eu = cauda de Urbach (absorção exponencial abaixo do gap): suaviza a
+    # borda de absorção e amortece as franjas espúrias nessa região.
+    lo = np.array([max(2.5, (n_est - 0.5) ** 2), 1, ee + 0.3, 0.1, ee - 0.20, 0.01, d_c * 0.55,  0.0,  0.0, 0.0,  0.03])
+    hi = np.array([(n_est + 0.3) ** 2,         150, ee + 6.0, 6.0, ee + 0.20, 1.0, d_c * 1.50, 40.0, 18.0, 0.15, 0.60])
 
     def unpack(x):
         p = dict(base)
         for i, k in enumerate(keys):
             p[k] = x[i]
         p['espessura'] = x[6]
+        p['k_urbach'] = x[9]
+        p['E_urbach'] = x[10]
         return p, x[7], x[8]
 
     # busca global em resolução reduzida

@@ -31,6 +31,27 @@ if _ROOT not in sys.path:
 from core.physics import compute_complex_index
 
 
+def indice_com_urbach(L, model, params):
+    """Índice complexo do filme com cauda de Urbach adicionada a k.
+
+    Abaixo do gap, materiais reais têm absorção exponencial (cauda de Urbach)
+    em vez de k=0. Sem isso, o modelo mantém franjas espúrias na borda de
+    absorção (~350-450nm). Adiciona-se:
+        k_urbach(E) = k_u * min(exp((E - Egap)/Eu), 1)
+    (decai abaixo do gap; satura em k_u no/acima do gap).
+    Parâmetros no dict: 'k_urbach' (amplitude) e 'E_urbach' (energia de Urbach, eV).
+    """
+    nk = compute_complex_index(L, model, params)
+    ku = params.get('k_urbach', 0.0)
+    if ku and ku > 0:
+        E = 1239.84 / (L + 1e-9)
+        Eg = params.get('Egap', 3.5)
+        Eu = max(params.get('E_urbach', 0.1), 0.02)
+        tail = ku * np.minimum(np.exp((E - Eg) / Eu), 1.0)
+        nk = nk.real + 1j * (nk.imag + tail)
+    return nk
+
+
 def bruggeman_ema(n_film, f_void=0.5):
     """Índice efetivo (complexo) de uma mistura filme+ar pela EMA de Bruggeman.
 
@@ -112,7 +133,7 @@ def transmissao_rugosa(L, model, params, n_sub, k_sub,
     n_pontos    : nº de espessuras na média (para delta_d > 0).
     """
     d = params['espessura']
-    n_film = compute_complex_index(L, model, params)
+    n_film = indice_com_urbach(L, model, params)
 
     def _uma(d_i):
         if rugosidade > 0.5:
