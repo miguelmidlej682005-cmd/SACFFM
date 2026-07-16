@@ -60,6 +60,22 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-07-15 — Cauda de Urbach implementada (fecha a borda de absorção)
+Adicionada a cauda de Urbach (absorção exponencial abaixo do gap) em `experimental/physics_rugosidade.py` (`indice_com_urbach`) e como parâmetros de ajuste (`k_urbach`, `E_urbach`) em `ajuste_experimental.py`. Isso adiciona k>0 abaixo do gap, suavizando a borda de absorção e amortecendo as franjas espúrias que sobravam em 300-450nm.
+
+Resultado no lote completo (10 monocamadas AlGaN): as 8 com franjas passaram a MSE médio ~1.4e-3 (era ~1.1e-2, ~8x melhor) com erro de espessura de apenas ~2% e Egap ~0.1eV do gabarito. Ex.: TM36 MSE 3.6e-4 (gabarito 6e-5). As 2 finas de 30min (TM42, TM48) continuam ambíguas (poucas franjas) — caso à parte.
+
+Gráficos salvos em: Documents/VersãoRecenteICLPP/fits_monocamadas_v3/ (fit_*.png + _overview.png + resumo.csv).
+
+Estado atual do modelo de ajuste (experimental): física corrigida (Abeles/Macleod) + índice ancorado em Swanepoel + Egap ancorado na borda + Δd limitado (~18nm) + cauda de Urbach. Este é o pipeline recomendado.
+
+### 2026-07-15 — Δd limitado (evita ajustes "lisos") + Urbach como próximo passo
+Alguns ajustes (filmes espessos/GaN: TM39, TM44, TM49 e os finos TM42/TM48) saíam LISOS, ignorando as franjas. Causa: o parâmetro Δd (espalhamento de espessura) estava sem limite e o otimizador o usava para achatar as franjas e esconder uma espessura errada (Δd=40-58nm, d muito fora do gabarito).
+
+Correção: Δd limitado a ~18nm e rugosidade a ~40nm em `experimental/ajuste_experimental.py`. Efeito imediato: TM39 d=364→236 (gab 254), TM44 805→613 (gab 649), TM49 1087→739 (gab 784), e as franjas voltaram a ser reproduzidas em toda a faixa.
+
+Resta o desvio na BORDA DE ABSORÇÃO (300-450nm): o modelo gera franjas espúrias ali porque a absorção do Tauc-Lorentz sobe abrupta demais. Próximo passo: adicionar cauda de Urbach (absorção exponencial abaixo do gap) para suavizar a borda e amortecer as franjas nessa região.
+
 ### 2026-07-15 — BUG DE FÍSICA CORRIGIDO na matriz de transferência (importante)
 Ao testar as monocamadas AlGaN, os ajustes de transmitância ficaram visivelmente ruins (curva ~20 pontos abaixo do experimental), apesar de Egap/n baterem. Diagnóstico: os bons Egap/n eram artefato das ancoragens; o ajuste real era ruim.
 
