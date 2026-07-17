@@ -76,6 +76,18 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 - Conclusao: monocamadas otimas; multicamadas so ficarao boas apos calibrar a
   biblioteca de materiais (proximo passo pendente).
 
+### 2026-07-17 — Biblioteca CALIBRADA a partir das monocamadas (multicamadas melhoram muito)
+Calibrei data/biblioteca_materiais.json ajustando as monocamadas de referencia
+(GaN=S_0_60, AlGaN_Al50=S_50_60, AlGaN_Al75=S_75_60, AlGaN_Al100=S_100_60, todas
+60min) com Tauc-Lorentz e guardando os params. Egap fisico (3.50 GaN -> 3.96
+Al100), n cai com Al (2.37 -> 2.21). Re-rodando as multicamadas com a biblioteca
+CALIBRADA (antes -> depois): TM80 6.7->2.2%, TM81 8.1->2.7%, TM85 7.4->3.9%,
+TM86 9.2->2.5%, TM87 7.1->2.1%, TM79 8.5->5.4%, TM89 8.7->5.5%. Espessuras
+deixaram de bater nos limites; os fits passaram a seguir as franjas. As de 2-3
+camadas ficaram boas (2-4%); TM79 e TM89 (4 camadas) ainda sao as mais dificeis.
+Nomes dos materiais na biblioteca agora: GaN, AlGaN_Al50, AlGaN_Al75, AlGaN_Al100.
+Graficos em VersaoRecenteICLPP/teste_final_todas_amostras/multicamadas_calibrado/.
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 
