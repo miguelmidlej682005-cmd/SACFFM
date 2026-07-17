@@ -69,7 +69,10 @@ def _indice(lam, mat, n_scale=1.0, egap=None):
     if ku and ku > 0 and 'Tauc' in model and 'Egap' in p:
         E = 1239.84 / (lam + 1e-9)
         Eu = max(p.get('E_urbach', 0.1), 0.02)
-        nk = nk.real + 1j * (nk.imag + ku * np.minimum(np.exp((E - p['Egap']) / Eu), 1.0))
+        # Broadening SIMETRICO da borda (ver motor_ajuste): decai dos dois lados
+        # de Egap e no UV, mantendo alpha fisico sem o fundo espurio ~1/lam.
+        tail = ku * np.exp(-np.abs(E - p['Egap']) / Eu)
+        nk = nk.real + 1j * (nk.imag + tail)
     return nk.real * n_scale + 1j * nk.imag
 
 

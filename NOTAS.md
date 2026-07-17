@@ -137,6 +137,53 @@ GaN ainda tende ao piso de indice (n633~2.1 vs 2.38 mono) -> sinal real de que o
 GaN nas heteroestruturas quer indice menor (composicao/troca com espessura).
 Confiavel p/ 1-2 camadas; 3-4 sao estimativas (materiais repetidos = degenerado).
 
+### 2026-07-17 — Correcao da absorcao (Urbach) + teste completo com gabarito
+PARA O RELATORIO. Diagnostico: o grafico de absorcao alpha estava estranho
+(upturn no UV, subindo a 190nm). Causa: a cauda de Urbach somava k_urbach
+CONSTANTE acima do gap (min(exp,1)=1), gerando fundo espurio alpha~1/lam.
+
+Comparacao dos 3 modelos de borda (medido no S_0_60, GUARDAR p/ relatorio):
+  1. ANTIGO (k const. acima do gap): RMS ~1.5% MAS alpha com upturn (ERRADO).
+  2. Urbach so-abaixo-do-gap (classico): alpha fisico, mas RMS piora p/ ~4.5%
+     (Tauc-Lorentz sozinho nao reproduz a borda tao bem).
+  3. Broadening SIMETRICO k+=ku*exp(-|E-Egap|/Eu): alpha fisico (sem upturn) E
+     RMS ~1.5% (recupera o ajuste). >>> ESCOLHIDO. Aplicado nos 2 motores.
+
+Teste completo (substrato = vidro n=1.51 em tudo, "usando o software"):
+MODOS: S_* e AlGaN-Isabela rodadas em modo DESCONHECIDO (1 camada, auto
+Cauchy/Tauc/Wemple); TM79-89 em modo MULTICAMADA (extracao ancorada).
+Saida: VersaoRecenteICLPP/teste_final_corrigido/ (T, n, alfa de cada amostra +
+9 paineis + 3 resumos). Monocamadas S_* RMS 1.1-2.7% (otimas).
+Multicamadas RMS: TM88 1.1, TM87 2.0, TM86 2.2, TM80 2.4, TM81 2.5, TM85 3.4,
+TM79 4.9, TM89 5.4 %.
+
+Comparacao com GABARITO (AlGaN-Isabela, param.txt tem h, gap, n, alfa):
+- Espessura minha ~+7% sistematico vs gabarito (efeito do substrato n=1.51; o
+  gabarito usa outro substrato) -> vies explicavel, NAO e bug.
+- n meu ~0.14 ABAIXO do gabarito, mesma forma (mesmo motivo, substrato).
+- Egap: quando o Tauc vence, bate bem (TM36 3.82 vs 3.74; TM44 3.55 vs 3.52;
+  TM39 3.52 vs 3.37). PROBLEMA: em 6/10 o Cauchy vence (menor RMS) e NAO extrai
+  Egap -> modo desconhecido sacrifica o bandgap quando Cauchy ajusta melhor.
+
+ANOMALIAS ENCONTRADAS (para o relatorio):
+- S_50_30 (mono, Cauchy): alpha/k EXPLODEM (~1e10) no UV. Cauchy nao tem gap e
+  k cresce exponencial -> alpha/k so validos na regiao transparente.
+- S_75_90 (mono, Tauc): n,k estranhos no UV extremo (k=2.6>n=1.0 a 190nm) —
+  otimo local ruim; o fit de T e bom (2.1%) mas as constantes extrapoladas na
+  borda sao suspeitas.
+- TM43 (d=977 vs gab 749) e TM49 (d=1195 vs gab 784): ESPESSURA muito errada
+  (erro de ordem de franja), franjas saem de fase no longo-lam, n nao-monotonico.
+- TM44 (Isabela): spike de alpha ~1e6 na borda vs ~1e5 do gabarito -> sobre-
+  ajuste/pico de Tauc exagerado. n tambem espeta a ~3.3.
+- Cauchy (TM42/45/48): subestimam o pico do NIR e a absorcao real da borda.
+- Multi TM79 e TM89: amplitude/fase das franjas erradas (degenerescencia de 4/
+  muitas camadas) -> RMS ~5%. Demais multi boas.
+- Multi: GaN alpha limpo; AlGaN ainda tem leve residuo de subida em <220nm
+  (comportamento do proprio Tauc-Lorentz, nao mais o bug — brando).
+- Geral: pico de n na borda as vezes exagerado (GaN chega a ~4.0) com um
+  mergulho logo abaixo — artefato de dispersao anomala do Tauc-Lorentz no UV,
+  fora da regiao das franjas (nao afeta o ajuste de T).
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 

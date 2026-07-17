@@ -42,7 +42,12 @@ def _indice(lam, p):
     if ku and ku > 0 and 'Tauc' in model and 'Egap' in p:
         E = 1239.84 / (lam + 1e-9)
         Eu = max(p.get('E_urbach', 0.1), 0.02)
-        nk = nk.real + 1j * (nk.imag + ku * np.minimum(np.exp((E - p['Egap']) / Eu), 1.0))
+        # Broadening SIMETRICO da borda (desordem alarga o edge dos dois lados de
+        # Egap) e DECAI no UV — sem o fundo espurio ~1/lam que a versao antiga
+        # (k_urbach constante acima do gap) criava e inflava alpha. Mantem alpha
+        # fisico e recupera o ajuste da borda que a cauda so-abaixo-do-gap perdia.
+        tail = ku * np.exp(-np.abs(E - p['Egap']) / Eu)
+        nk = nk.real + 1j * (nk.imag + tail)
     return nk
 
 
