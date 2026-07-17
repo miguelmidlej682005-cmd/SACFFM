@@ -219,8 +219,8 @@ class Analisador(QMainWindow):
         g3.addWidget(self.lbl_status)
         v.addWidget(gb3)
 
-        # 4. Resultados
-        gb4 = QGroupBox('4. Resultados')
+        # 5. Resultados
+        gb4 = QGroupBox('5. Resultados')
         self.g4 = QGridLayout(gb4)
         self._campos = {}
         campos = [('espessura', 'Espessura (nm)'), ('egap', 'Egap (eV)'),
@@ -233,6 +233,15 @@ class Analisador(QMainWindow):
             val.setStyleSheet('font-weight:bold;')
             self.g4.addWidget(val, i, 1)
             self._campos[k] = val
+        self.btn_todos = QPushButton('+ Mostrar todos os parametros')
+        self.btn_todos.setCheckable(True)
+        self.btn_todos.toggled.connect(self._toggle_todos)
+        self.g4.addWidget(self.btn_todos, len(campos), 0, 1, 2)
+        self.txt_todos = QTextEdit()
+        self.txt_todos.setReadOnly(True)
+        self.txt_todos.setFixedHeight(160)
+        self.txt_todos.setVisible(False)
+        self.g4.addWidget(self.txt_todos, len(campos) + 1, 0, 1, 2)
         v.addWidget(gb4)
 
         # 5. Exportar
@@ -386,6 +395,7 @@ class Analisador(QMainWindow):
         self._campos['rmsv'].setText(f"{e['visivel']:.2f}")
         self._campos['rmsn'].setText(f"{e['NIR']:.2f}")
         self._campos['rmst'].setText(f"{e['total']:.2f}")
+        self._preencher_todos()
         est = ' | '.join(f"{m}={d:.0f}nm" for m, d in zip(r['materiais'], r['espessuras']))
         self.log('Empilhamento ajustado: ' + est)
         self.lbl_status.setText('concluido (empilhamento)')
@@ -422,6 +432,45 @@ class Analisador(QMainWindow):
         self._campos['rmsv'].setText(f"{e['visivel']:.2f}")
         self._campos['rmsn'].setText(f"{e['NIR']:.2f}")
         self._campos['rmst'].setText(f"{e['total']:.2f}")
+        self._preencher_todos()
+
+    def _toggle_todos(self, aberto):
+        self.txt_todos.setVisible(aberto)
+        self.btn_todos.setText(('- Ocultar' if aberto else '+ Mostrar')
+                               + ' todos os parametros')
+
+    def _preencher_todos(self):
+        """Preenche o painel expansivel com TODOS os parametros do ajuste."""
+        r = self.resultado
+        if r is None:
+            return
+        linhas = []
+        if 'params' in r:  # ── monocamada
+            modelo = r.get('modelo') or r['params'].get('_modelo', '?')
+            linhas.append(f"Modelo: {modelo}")
+            if 'delta_d' in r:
+                linhas.append(f"Espalhamento de espessura (delta_d): {r['delta_d']:.2f} nm")
+            linhas.append('')
+            for k, val in r['params'].items():
+                if k == '_modelo':
+                    continue
+                try:
+                    linhas.append(f"{k}: {float(val):.4f}")
+                except (TypeError, ValueError):
+                    linhas.append(f"{k}: {val}")
+            if r.get('ranking'):
+                linhas.append('')
+                linhas.append('Modelos testados (RMS total %T):')
+                for m, err in r['ranking']:
+                    linhas.append(f"  {m}: {err:.2f}")
+        else:  # ── multicamada
+            linhas.append(f"Ajuste fino de indice: {'sim' if r.get('ajuste_indice') else 'nao'}")
+            linhas.append('')
+            linhas.append('Camadas (topo -> substrato):')
+            ns = r.get('n_scale', [1.0] * len(r['materiais']))
+            for nome, d, sc in zip(r['materiais'], r['espessuras'], ns):
+                linhas.append(f"  {nome}: espessura = {d:.1f} nm | n_scale = {sc:.3f}")
+        self.txt_todos.setPlainText('\n'.join(linhas))
 
     def _ajuste_erro(self, msg):
         self.lbl_status.setText('erro')
