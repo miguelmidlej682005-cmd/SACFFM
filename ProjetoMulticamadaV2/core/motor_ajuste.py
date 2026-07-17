@@ -236,12 +236,27 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
         e = T - td
         return np.where(np.isfinite(e), e, 1e6)
 
-    try:
-        rt = least_squares(resid, x0=res.x, bounds=(lo, hi), method='trf',
-                           loss='soft_l1', max_nfev=500)
-        xb = rt.x
-    except Exception:
-        xb = res.x
+    def refina(x0):
+        try:
+            rt = least_squares(resid, x0=x0, bounds=(lo, hi), method='trf',
+                               loss='soft_l1', max_nfev=400)
+            return rt.x, float(np.mean(resid(rt.x) ** 2))
+        except Exception:
+            return x0, float(np.mean(resid(x0) ** 2))
+
+    # refino local a partir da busca global
+    xb, best = refina(res.x)
+    # MULTI-START em espessura: evita erro de ordem de franja (d cai num
+    # multiplo errado). Semeia o refino em varios d ao longo da faixa e mantem
+    # o de menor erro — as franjas so casam na espessura correta.
+    idx_d = keys.index('espessura') if 'espessura' in keys else None
+    if idx_d is not None:
+        for d_seed in np.linspace(lo[idx_d], hi[idx_d], 5):
+            x0 = np.array(res.x, float)
+            x0[idx_d] = d_seed
+            cand, m = refina(x0)
+            if m < best:
+                xb, best = cand, m
 
     p, dd = unpack(xb)
     T_fit = _T(lam, p, n_sub, k_sub, dd, 13)
@@ -273,8 +288,27 @@ def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
         return None
     resultados.sort(key=lambda r: r['erros']['total'])
     melhor = resultados[0]
+
+    # O Egap (bandgap) deve SEMPRE vir de um modelo COM gap (Tauc-Lorentz),
+    # mesmo que o Cauchy (transparente, sem gap) venca a curva de T — senao o
+    # Cauchy "rouba" o Egap. Quando o vencedor nao tem gap, reportamos o Egap do
+    # Tauc e usamos as constantes opticas (n,k,alpha) do Tauc para a borda (o
+    # Cauchy tem k que explode no UV, gerando alpha nao-fisico).
+    tauc = next((r for r in resultados if 'Tauc' in r['modelo']), None)
+    eg = melhor['params'].get('Egap')
+    if (eg is None or eg <= 0) and tauc is not None:
+        melhor['Egap_reportado'] = float(tauc['params'].get('Egap'))
+        melhor['egap_fonte'] = 'Tauc (curva T=%s)' % melhor['modelo'].split()[0]
+        melhor['nk_fisico'] = {'lam': tauc['lam'], 'n': tauc['n'], 'k': tauc['k'],
+                               'alpha': tauc['alpha'], 'modelo': 'Tauc-Lorentz'}
+    else:
+        melhor['Egap_reportado'] = float(eg) if eg else None
+        melhor['egap_fonte'] = melhor['modelo'].split()[0]
+
     melhor['ranking'] = [(r['modelo'], r['erros']['total']) for r in resultados]
-    log(f"Melhor modelo: {melhor['modelo']}  (RMS {melhor['erros']['total']:.2f} %T)")
+    log(f"Melhor modelo: {melhor['modelo']}  (RMS {melhor['erros']['total']:.2f} %T)"
+        + (f" | Egap de {melhor['egap_fonte']}={melhor['Egap_reportado']:.3f}"
+           if melhor.get('Egap_reportado') else ''))
     return melhor
 
 
