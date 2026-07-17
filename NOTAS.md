@@ -184,6 +184,50 @@ ANOMALIAS ENCONTRADAS (para o relatorio):
   mergulho logo abaixo — artefato de dispersao anomala do Tauc-Lorentz no UV,
   fora da regiao das franjas (nao afeta o ajuste de T).
 
+### 2026-07-17 — 2 FIXES (Cauchy/Egap + ordem de franja) + re-teste completo (v3)
+PARA O RELATORIO. Saida: VersaoRecenteICLPP/teste_final_v3/ (T, n/k, alfa de
+cada amostra + 9 paineis + 3 resumos).
+
+FIX 1 — Cauchy "roubava" o Egap: no modo desconhecido, ajustar_auto agora
+SEMPRE reporta o Egap de um modelo com gap (Tauc), mesmo quando o Cauchy vence
+a curva de T (r['Egap_reportado'], r['egap_fonte']). RESULTADO: as 10 Isabela +
+S_50_30 agora TEM Egap. Vs gabarito, diferenca de Egap quase toda em +-0.15 eV
+(TM48 +0.004, TM44 +0.029, TM49 -0.035, TM36 +0.078; pior TM43 +0.267).
+FUNCIONOU BEM.
+
+FIX 2 — erro de ordem de franja (multi-start em espessura no _ajustar_modelo):
+- TM49 CORRIGIDO: d 1195->842 (gab 784, +7%), passou de Cauchy p/ Tauc, Egap
+  3.637 (gab 3.672), n voltou a ser monotonico, franjas casam ate 1100nm.
+- TM43 NAO corrigido: continua d=977 (gab 749, +30%). Diagnostico (scan RMS x d
+  na regiao transparente): d~=765 tem RMS MENOR (6.2 vs 9.4 @977), MAS o Cauchy
+  com n LIVRE prefere 977 (ajusta n para compensar) -> degenerescencia real do
+  Cauchy livre, nao um simples minimo local. Fica como caso residual conhecido.
+
+Substrato = vidro n=1.51 em tudo (padrao do software). Efeito: espessura +7%
+sistematica e n ~0.13 abaixo do gabarito (mesmo motivo). Vies explicavel.
+
+ANALISE DE CADA GRAFICO (v3):
+- Mono S_* T: todos otimos (1.1-2.7%). n,k fisicos. alfa fisico (borda no gap,
+  decai). S_50_30 (Cauchy, filme fino 110nm): n bom (2.08) mas k/alfa EXPLODEM
+  no UV extremo (Cauchy sem gap) -> eixo robusto so p/ leitura; usar Egap do
+  Tauc (4.03). S_75_90: n,k estranhos no UV extremo (k>n a 190nm), otimo ruim.
+- Isabela T: 1.1-3.3%, franjas seguidas. n ~0.13 < gabarito (substrato), forma
+  ok. k~0 no visivel (bate). TM43 franjas fora de fase no longo-lam + n nao-
+  monotonico (nao corrigido). TM42/45/48 (Cauchy) subestimam o pico do NIR.
+- Isabela alfa vs gabarito: acompanha bem a borda na maioria. TM44 e TM49
+  (Tauc) SUPER-estimam alfa na borda (~1-1.5e6 vs ~1-2e5 do gabarito) = pico de
+  Tauc exagerado. Cauchy subestima a absorcao real (nao tem gap).
+- Multi T: TM80/81/86/87/88 boas (1-2.5%); TM79 (4.9%) e TM89 (5.4%) com
+  amplitude/fase de franja erradas (degenerescencia 4/muitas camadas).
+- Multi n,k por camada: dispersao fisica; k mostra a borda de cada camada. GaN
+  com pico de n exagerado (~4.0) na borda (artefato TL). AlGaN: leve residuo de
+  alfa em <220nm (proprio TL, brando).
+
+PENDENCIAS conhecidas p/ melhorar depois: (a) TM43 degenerescencia Cauchy-n;
+(b) pico de alfa/n exagerado do Tauc na borda (TM44/TM49) — reduzir amplitude
+do broadening ou limitar o pico do TL; (c) usar substrato correto p/ Isabela
+removeria o vies de +7%/-0.13; (d) TM79/TM89 multicamada (4 camadas).
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 
