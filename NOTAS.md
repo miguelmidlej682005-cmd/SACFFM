@@ -88,6 +88,20 @@ camadas ficaram boas (2-4%); TM79 e TM89 (4 camadas) ainda sao as mais dificeis.
 Nomes dos materiais na biblioteca agora: GaN, AlGaN_Al50, AlGaN_Al75, AlGaN_Al100.
 Graficos em VersaoRecenteICLPP/teste_final_todas_amostras/multicamadas_calibrado/.
 
+### 2026-07-17 — Resultados POR CAMADA na GUI (n, k, Egap de cada camada)
+Antes, no ajuste de empilhamento a secao Resultados so mostrava as espessuras
+juntas e deixava n e Egap como '-'. Agora (gui/analisador_novo.py):
+- campo "n (633 nm)": mostra o n de CADA camada, ex. "2.37 / 2.23";
+- campo "Egap (eV)": Egap de CADA camada (lido da biblioteca), ex. "3.503 / 3.887";
+- botao "+ Mostrar todos os parametros": lista por camada espessura, n@633,
+  k@633, Egap e o fator de ajuste fino n_scale.
+Novos metodos: _egap_biblioteca(nome), _n_por_camada(r) (interpola camadas_nk@633).
+OBS p/ o usuario: se so aparece 1 n e 1 espessura, o checkbox "Amostra
+desconhecida" esta marcado -> roda como 1 camada (ajuste automatico). Para extrair
+caracteristica de cada camada, DESMARCAR e montar o empilhamento (materiais+ordem).
+OBS composicao: TM85 foi rodada como GaN + AlGaN_Al75 (nomes da biblioteca sao a
+receita, nao a composicao medida Al0.24) -> confirmar mapeamento receita->composicao.
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 
