@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
     QPushButton, QGroupBox, QComboBox, QDoubleSpinBox, QRadioButton,
     QButtonGroup, QTextEdit, QFileDialog, QMessageBox, QFrame, QSizePolicy,
     QMenu, QListWidget, QListWidgetItem, QAbstractItemView, QScrollArea,
+    QCheckBox,
 )
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
@@ -173,13 +174,16 @@ class Analisador(QMainWindow):
         g2.addWidget(dica, 2, 0, 1, 3)
         v.addWidget(gb2)
 
-        # 3. Camadas (empilhamento) - opcional
-        gbc = QGroupBox('3. Camadas (empilhamento)')
+        # 3. Empilhamento da amostra
+        gbc = QGroupBox('3. Empilhamento da amostra')
         gc = QVBoxLayout(gbc)
-        info = QLabel('Vazio = ajuste de 1 camada (testa varios modelos). '
-                      'Adicione materiais do TOPO (ar) para o SUBSTRATO para um '
-                      'empilhamento conhecido; arraste para reordenar. A espessura '
-                      'nao precisa ser informada: sai do ajuste.')
+        self.chk_desconhecida = QCheckBox('Amostra desconhecida (ajuste automatico de 1 camada, testa modelos)')
+        self.chk_desconhecida.setChecked(True)
+        self.chk_desconhecida.toggled.connect(self._toggle_desconhecida)
+        gc.addWidget(self.chk_desconhecida)
+        info = QLabel('Desmarque para informar a estrutura conhecida: adicione os '
+                      'materiais do TOPO (ar) para o SUBSTRATO e arraste para '
+                      'reordenar. A espessura sai do ajuste (nao precisa informar).')
         info.setWordWrap(True); info.setStyleSheet('color:#666; font-size:8pt;')
         gc.addWidget(info)
         hcam = QHBoxLayout()
@@ -187,20 +191,21 @@ class Analisador(QMainWindow):
         for m in self.biblioteca:
             self.combo_mat.addItem(m['nome'], m)
         hcam.addWidget(self.combo_mat, 1)
-        btn_addc = QPushButton('Adicionar')
-        btn_addc.clicked.connect(self.adicionar_camada)
-        hcam.addWidget(btn_addc)
+        self.btn_addc = QPushButton('Adicionar')
+        self.btn_addc.clicked.connect(self.adicionar_camada)
+        hcam.addWidget(self.btn_addc)
         gc.addLayout(hcam)
         self.lista_cam = QListWidget()
         self.lista_cam.setDragDropMode(QAbstractItemView.InternalMove)
         self.lista_cam.setFixedHeight(110)
         gc.addWidget(self.lista_cam)
         hrem = QHBoxLayout()
-        b_rem = QPushButton('Remover'); b_rem.clicked.connect(self.remover_camada)
-        b_clr = QPushButton('Limpar'); b_clr.clicked.connect(self.lista_cam.clear)
-        hrem.addWidget(b_rem); hrem.addWidget(b_clr)
+        self.btn_remc = QPushButton('Remover'); self.btn_remc.clicked.connect(self.remover_camada)
+        self.btn_clrc = QPushButton('Limpar'); self.btn_clrc.clicked.connect(self.lista_cam.clear)
+        hrem.addWidget(self.btn_remc); hrem.addWidget(self.btn_clrc)
         gc.addLayout(hrem)
         v.addWidget(gbc)
+        self._toggle_desconhecida(True)
 
         # 4. Ajuste
         gb3 = QGroupBox('4. Ajuste')
@@ -324,7 +329,14 @@ class Analisador(QMainWindow):
         T_film = self.data_film[:, 1] / 100.0
         n_sub, k_sub = self._n_sub_para(lam)
 
-        camadas = self._camadas_stack()
+        if self.chk_desconhecida.isChecked():
+            camadas = []
+        else:
+            camadas = self._camadas_stack()
+            if not camadas:
+                QMessageBox.information(self, 'Info',
+                    'Adicione as camadas do empilhamento ou marque "Amostra desconhecida".')
+                return
         self.btn_fit.setEnabled(False)
         self.thread = QThread()
         if camadas:
@@ -340,6 +352,11 @@ class Analisador(QMainWindow):
         self.worker.erro.connect(self._ajuste_erro)
         self.thread.started.connect(self.worker.run)
         self.thread.start()
+
+    def _toggle_desconhecida(self, checado):
+        for w in (self.combo_mat, self.btn_addc, self.lista_cam,
+                  self.btn_remc, self.btn_clrc):
+            w.setEnabled(not checado)
 
     def _camadas_stack(self):
         return [self.lista_cam.item(i).data(Qt.UserRole)
