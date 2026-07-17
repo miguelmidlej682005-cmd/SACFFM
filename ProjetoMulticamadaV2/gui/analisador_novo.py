@@ -14,12 +14,12 @@ Rode a partir da raiz do projeto:  python analisador.py
 import os
 import numpy as np
 
-from PyQt5.QtCore import QThread
+from PyQt5.QtCore import QThread, Qt
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
     QPushButton, QGroupBox, QComboBox, QDoubleSpinBox, QRadioButton,
     QButtonGroup, QTextEdit, QFileDialog, QMessageBox, QFrame, QSizePolicy,
-    QMenu,
+    QMenu, QListWidget, QListWidgetItem, QAbstractItemView, QScrollArea,
 )
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
@@ -34,6 +34,7 @@ from gui.mapa_erro import MapaErroDialog
 from gui.help_dialog import HelpDialog
 from workers.optimizer import OptimizationWorker
 from data.materials import MODEL_CONFIGS
+from core.motor_multicamada import carregar_biblioteca, MulticamadaWorker
 
 
 def carregar_csv(path):
@@ -96,6 +97,10 @@ class Analisador(QMainWindow):
         self.thread = None
         self.worker = None
         self.sim_win = None
+        try:
+            self.biblioteca = carregar_biblioteca()
+        except Exception:
+            self.biblioteca = []
 
         self._montar()
 
@@ -106,7 +111,11 @@ class Analisador(QMainWindow):
         raiz = QVBoxLayout(central)
 
         topo = QHBoxLayout()
-        topo.addWidget(self._painel_esquerdo())
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFixedWidth(380)
+        scroll.setWidget(self._painel_esquerdo())
+        topo.addWidget(scroll)
         topo.addWidget(self._painel_direito(), 1)
         raiz.addLayout(topo, 1)
 
@@ -164,10 +173,39 @@ class Analisador(QMainWindow):
         g2.addWidget(dica, 2, 0, 1, 3)
         v.addWidget(gb2)
 
-        # 3. Ajuste
-        gb3 = QGroupBox('3. Ajuste')
+        # 3. Camadas (empilhamento) - opcional
+        gbc = QGroupBox('3. Camadas (empilhamento)')
+        gc = QVBoxLayout(gbc)
+        info = QLabel('Vazio = ajuste de 1 camada (testa varios modelos). '
+                      'Adicione materiais do TOPO (ar) para o SUBSTRATO para um '
+                      'empilhamento conhecido; arraste para reordenar. A espessura '
+                      'nao precisa ser informada: sai do ajuste.')
+        info.setWordWrap(True); info.setStyleSheet('color:#666; font-size:8pt;')
+        gc.addWidget(info)
+        hcam = QHBoxLayout()
+        self.combo_mat = QComboBox()
+        for m in self.biblioteca:
+            self.combo_mat.addItem(m['nome'], m)
+        hcam.addWidget(self.combo_mat, 1)
+        btn_addc = QPushButton('Adicionar')
+        btn_addc.clicked.connect(self.adicionar_camada)
+        hcam.addWidget(btn_addc)
+        gc.addLayout(hcam)
+        self.lista_cam = QListWidget()
+        self.lista_cam.setDragDropMode(QAbstractItemView.InternalMove)
+        self.lista_cam.setFixedHeight(110)
+        gc.addWidget(self.lista_cam)
+        hrem = QHBoxLayout()
+        b_rem = QPushButton('Remover'); b_rem.clicked.connect(self.remover_camada)
+        b_clr = QPushButton('Limpar'); b_clr.clicked.connect(self.lista_cam.clear)
+        hrem.addWidget(b_rem); hrem.addWidget(b_clr)
+        gc.addLayout(hrem)
+        v.addWidget(gbc)
+
+        # 4. Ajuste
+        gb3 = QGroupBox('4. Ajuste')
         g3 = QVBoxLayout(gb3)
-        self.btn_fit = QPushButton('AJUSTE AUTOMATICO')
+        self.btn_fit = QPushButton('AJUSTAR')
         self.btn_fit.setStyleSheet('font-weight:bold; padding:8px;')
         self.btn_fit.clicked.connect(self.iniciar_ajuste)
         self.lbl_status = QLabel('pronto')
@@ -286,16 +324,57 @@ class Analisador(QMainWindow):
         T_film = self.data_film[:, 1] / 100.0
         n_sub, k_sub = self._n_sub_para(lam)
 
+        camadas = self._camadas_stack()
         self.btn_fit.setEnabled(False)
-        self.lbl_status.setText('ajustando...')
         self.thread = QThread()
-        self.worker = MotorWorker(lam, T_film, n_sub, k_sub)
+        if camadas:
+            self.lbl_status.setText(f'ajustando empilhamento ({len(camadas)} camadas)...')
+            self.worker = MulticamadaWorker(lam, T_film, n_sub, k_sub, camadas)
+            self.worker.terminado.connect(self._empilhamento_ok)
+        else:
+            self.lbl_status.setText('ajustando (1 camada, testando modelos)...')
+            self.worker = MotorWorker(lam, T_film, n_sub, k_sub)
+            self.worker.terminado.connect(self._ajuste_ok)
         self.worker.moveToThread(self.thread)
         self.worker.log.connect(self.log)
-        self.worker.terminado.connect(self._ajuste_ok)
         self.worker.erro.connect(self._ajuste_erro)
         self.thread.started.connect(self.worker.run)
         self.thread.start()
+
+    def _camadas_stack(self):
+        return [self.lista_cam.item(i).data(Qt.UserRole)
+                for i in range(self.lista_cam.count())]
+
+    def adicionar_camada(self):
+        m = self.combo_mat.currentData()
+        if not m:
+            return
+        faixa = m.get('faixa_nm')
+        rot = m['nome'] + (f'  ({faixa[0]:.0f}-{faixa[1]:.0f} nm)' if faixa else '')
+        it = QListWidgetItem(rot)
+        it.setData(Qt.UserRole, {'material': m, 'faixa': faixa})
+        self.lista_cam.addItem(it)
+
+    def remover_camada(self):
+        for it in self.lista_cam.selectedItems():
+            self.lista_cam.takeItem(self.lista_cam.row(it))
+
+    def _empilhamento_ok(self, r):
+        self.resultado = r
+        e = r['erros']
+        self._campos['espessura'].setText(' / '.join(f'{d:.0f}' for d in r['espessuras']))
+        self._campos['egap'].setText('-')
+        self._campos['n633'].setText('-')
+        self._campos['rmsb'].setText(f"{e['borda']:.2f}")
+        self._campos['rmsv'].setText(f"{e['visivel']:.2f}")
+        self._campos['rmsn'].setText(f"{e['NIR']:.2f}")
+        self._campos['rmst'].setText(f"{e['total']:.2f}")
+        est = ' | '.join(f"{m}={d:.0f}nm" for m, d in zip(r['materiais'], r['espessuras']))
+        self.log('Empilhamento ajustado: ' + est)
+        self.lbl_status.setText('concluido (empilhamento)')
+        self.layers = []
+        self._finalizar_thread()
+        self.desenhar()
 
     def _finalizar_thread(self):
         if self.thread is not None:
@@ -305,10 +384,15 @@ class Analisador(QMainWindow):
 
     def _ajuste_ok(self, r):
         self.resultado = r
-        # guarda uma camada Tauc-Lorentz com os parametros ajustados, para as ferramentas
-        self.layers = [self._camada_de_params('Tauc-Lorentz (Semicondutor)', r['params'])]
+        modelo = r.get('modelo', 'Tauc-Lorentz (Semicondutor)')
+        # guarda a camada com o modelo VENCEDOR, para as ferramentas
+        self.layers = [self._camada_de_params(modelo, r['params'])]
         self._mostrar_resultado(r)
-        self.lbl_status.setText('concluido')
+        rk = r.get('ranking')
+        if rk:
+            self.log('Modelos testados (RMS %T): '
+                     + ', '.join(f'{m.split()[0]}={e:.2f}' for m, e in rk))
+        self.lbl_status.setText(f'concluido - modelo: {modelo.split()[0]}')
         self._finalizar_thread()
         self.desenhar()
 
@@ -440,15 +524,24 @@ class Analisador(QMainWindow):
                 ax.plot(r['lam'], r['T_fit'] * 100, 'r-', lw=1.3, label='Ajuste')
             ax.set_ylabel('Transmitancia (%)')
         elif vista == 'Indice (n, k)':
-            if r is not None:
+            if r is not None and 'n' in r:
                 ax.plot(r['lam'], r['n'], 'b-', label='n')
                 ax2 = ax.twinx()
                 ax2.plot(r['lam'], r['k'], 'r-', label='k')
                 ax2.set_ylabel('k', color='r')
-            ax.set_ylabel('n', color='b')
+                ax.set_ylabel('n', color='b')
+            elif r is not None and 'camadas_nk' in r:
+                for nome, n, k in r['camadas_nk']:
+                    ax.plot(r['lam'], n, label=f'n {nome}')
+                ax.set_ylabel('n')
+            else:
+                ax.set_ylabel('n')
         elif vista == 'Absorcao (alfa)':
-            if r is not None:
+            if r is not None and 'alpha' in r:
                 ax.plot(r['lam'], r['alpha'], 'g-')
+            elif r is not None and 'camadas_nk' in r:
+                for nome, n, k in r['camadas_nk']:
+                    ax.plot(r['lam'], 4 * np.pi * k / (r['lam'] * 1e-7), label=nome)
             ax.set_ylabel('alfa (cm^-1)')
         elif vista == 'Residuo por regiao':
             if r is not None and self.data_film is not None:
@@ -478,8 +571,12 @@ class Analisador(QMainWindow):
         r = self.resultado
         lam = r['lam']
         T_exp = np.interp(lam, self.data_film[:, 0], self.data_film[:, 1])
-        dados = np.column_stack([lam, T_exp, r['T_fit'] * 100, r['n'], r['k'], r['alpha']])
-        cab = 'lambda_nm,T_exp_%,T_ajuste_%,n,k,alfa_cm-1'
+        if 'n' in r:
+            dados = np.column_stack([lam, T_exp, r['T_fit'] * 100, r['n'], r['k'], r['alpha']])
+            cab = 'lambda_nm,T_exp_%,T_ajuste_%,n,k,alfa_cm-1'
+        else:
+            dados = np.column_stack([lam, T_exp, r['T_fit'] * 100])
+            cab = 'lambda_nm,T_exp_%,T_ajuste_%'
         np.savetxt(path, dados, delimiter=',', header=cab, comments='')
         self.log(f'Dados exportados: {os.path.basename(path)}')
 
