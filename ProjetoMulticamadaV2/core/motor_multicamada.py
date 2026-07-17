@@ -1,13 +1,18 @@
 """
-motor_multicamada.py — Ajuste de EMPILHAMENTO (multicamada) a partir de uma
-estrutura conhecida (materiais + ordem), para o montador de stack da GUI.
+motor_multicamada.py — Ajuste de EMPILHAMENTO (multicamada).
 
-O pesquisador sabe a natureza da amostra: informa a sequencia de materiais (do
-topo/ar para o substrato) e um chute de espessura por camada. As constantes
-opticas vem da biblioteca editavel (data/biblioteca_materiais.json). O ajuste
-deixa livres as ESPESSURAS (dentro da faixa de cada camada) e um pequeno fator
-de escala de indice por camada (+-12%, para acomodar variacao real sem cair na
-degenerescencia). Avaliacao de erro por regiao.
+O pesquisador informa a sequencia de materiais (topo->substrato). O ajuste
+sempre determina as ESPESSURAS. Ha dois modos para as constantes opticas:
+
+  - extrair_material=False: n(lam) e Egap TRAVADOS na biblioteca; ajusta so a
+    espessura + uma escala de indice de +-12% (robusto, materiais conhecidos).
+
+  - extrair_material=True (padrao): ALEM da espessura, ajusta o indice (escala)
+    e o Egap de CADA camada como parametros LIVRES, porem ANCORADOS: uma
+    regularizacao penaliza desvios do valor de referencia do material, evitando
+    a degenerescencia. Permite EXTRAIR n / Egap / espessura por camada.
+    Confiavel para 1-2 camadas; para 3-4 (ou materiais repetidos no stack) os
+    valores saem como ESTIMATIVAS fracamente determinadas.
 
 Fisica: matriz de transferencia corrigida (Abeles/Macleod) + cauda de Urbach.
 """
@@ -21,6 +26,13 @@ from core.physics import compute_complex_index
 
 MODELO_PADRAO = 'Tauc-Lorentz (Semicondutor)'
 REGIOES = [('borda', 350, 460), ('visivel', 460, 750), ('NIR', 750, 1100)]
+
+# --- Regularizacao da extracao de material (ancoragem na biblioteca) ---
+DELTA_EGAP = 0.30    # eV: variacao maxima permitida do Egap por camada
+SIG_EGAP = 0.15      # eV: desvio "tipico" tolerado (escala da penalidade)
+WIN_NSCALE = 0.12    # +-12% na escala de indice
+SIG_NSCALE = 0.06    # escala da penalidade do indice
+W_REG = 0.10         # peso global da ancoragem nos residuos do refino local
 
 
 def caminho_biblioteca():
@@ -45,9 +57,13 @@ def erro_por_regiao(lam, T_fit, T_exp):
     return out
 
 
-def _indice(lam, mat, n_scale=1.0):
-    p = mat['params']
+def _indice(lam, mat, n_scale=1.0, egap=None):
+    """Indice complexo da camada. Se 'egap' for dado, sobrescreve o Egap do
+    material (desloca a borda de absorcao) — usado na extracao por camada."""
+    p = dict(mat['params'])
     model = mat.get('modelo', MODELO_PADRAO)
+    if egap is not None and 'Egap' in p:
+        p['Egap'] = float(egap)
     nk = compute_complex_index(lam, model, p)
     ku = p.get('k_urbach', 0.0)
     if ku and ku > 0 and 'Tauc' in model and 'Egap' in p:
@@ -57,13 +73,13 @@ def _indice(lam, mat, n_scale=1.0):
     return nk.real * n_scale + 1j * nk.imag
 
 
-def _tmm(lam, mats, ds, scs, n_sub, k_sub):
+def _tmm(lam, mats, ds, scs, egs, n_sub, k_sub):
     n0 = 1.0
     ns = n_sub + 1j * k_sub
     M11 = np.ones_like(lam, dtype=complex); M12 = 0j * lam
     M21 = 0j * lam; M22 = np.ones_like(lam, dtype=complex)
-    for mat, d, sc in zip(mats, ds, scs):
-        nc = _indice(lam, mat, sc)
+    for mat, d, sc, eg in zip(mats, ds, scs, egs):
+        nc = _indice(lam, mat, sc, eg)
         nc = np.where(np.abs(nc) < 1e-9, 1e-9 + 0j, nc)
         phi = 2 * np.pi * nc * d / lam
         phi = phi.real + 1j * np.clip(phi.imag, None, 50.0)
@@ -87,86 +103,128 @@ def _tmm(lam, mats, ds, scs, n_sub, k_sub):
 
 
 def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
-                        ajustar_indice=True, log=lambda s: None):
+                        ajustar_indice=True, extrair_material=True,
+                        log=lambda s: None):
     """Ajusta um empilhamento conhecido.
 
     camadas: lista (topo->substrato) de dicts:
         {'material': <dict do material>, 'd0': espessura_inicial_nm, 'faixa': [lo, hi]}
-    Retorna dict com espessuras, n_scale por camada, T_fit e erros por regiao.
+
+    Retorna dict com espessuras, n_scale, egaps (por camada), T_fit, erros,
+    camadas_nk e flags de limite atingido (para sinalizar baixa confianca).
     """
     lam = np.asarray(lam, float); T_film = np.asarray(T_film, float)
     n_sub = np.asarray(n_sub, float); k_sub = np.asarray(k_sub, float)
     mats = [c['material'] for c in camadas]
     nL = len(mats)
-    # espessura NAO precisa ser conhecida: faixa (da biblioteca) define os limites;
-    # o chute inicial e a media geometrica da faixa quando 'd0' nao e informado.
     faixa = [c.get('faixa') or [15.0, 1500.0] for c in camadas]
     d0 = [float(c['d0']) if c.get('d0') else float(np.sqrt(f[0] * f[1]))
           for c, f in zip(camadas, faixa)]
-    win = 0.12 if ajustar_indice else 1e-3
+    eg_ref = np.array([m['params'].get('Egap', 3.6) for m in mats], float)
+
+    win = WIN_NSCALE if (ajustar_indice or extrair_material) else 1e-3
     lo = [f[0] for f in faixa] + [1 - win] * nL
     hi = [f[1] for f in faixa] + [1 + win] * nL
-    x0 = list(d0) + [1.0] * nL
+    if extrair_material:
+        lo += list(eg_ref - DELTA_EGAP)
+        hi += list(eg_ref + DELTA_EGAP)
+    x0 = list(d0) + [1.0] * nL + (list(eg_ref) if extrair_material else [])
 
     step = max(1, len(lam) // 120)
     ld, td = lam[::step], T_film[::step]
     nds, kds = n_sub[::step], k_sub[::step]
 
     def unpack(x):
-        return list(x[:nL]), list(x[nL:])
+        ds = list(x[:nL]); scs = list(x[nL:2 * nL])
+        egs = list(x[2 * nL:3 * nL]) if extrair_material else [None] * nL
+        return ds, scs, egs
+
+    def penalidades(scs, egs):
+        """Residuos artificiais que ancoram indice e Egap na referencia."""
+        r = [(s - 1.0) / SIG_NSCALE for s in scs]
+        if extrair_material:
+            r += [(e - er) / SIG_EGAP for e, er in zip(egs, eg_ref)]
+        return W_REG * np.array(r)
 
     def obj(x):
-        ds, scs = unpack(x)
-        T = _tmm(ld, mats, ds, scs, nds, kds)
-        return 1e9 if not np.all(np.isfinite(T)) else float(np.mean((T - td) ** 2))
+        ds, scs, egs = unpack(x)
+        T = _tmm(ld, mats, ds, scs, egs, nds, kds)
+        if not np.all(np.isfinite(T)):
+            return 1e9
+        mse = float(np.mean((T - td) ** 2))
+        pen = float(np.mean(penalidades(scs, egs) ** 2)) * 1e-3
+        return mse + pen
 
-    # sem chute de espessura, a busca precisa ser mais ampla (escala com nL)
-    log(f"Ajustando empilhamento de {nL} camada(s) (espessuras desconhecidas)...")
-    maxit = min(150, 45 + 25 * nL)
+    log(f"Ajustando {nL} camada(s) — "
+        + ("extraindo n/Egap/espessura (ancorado)" if extrair_material
+           else "so espessura (+indice)") + "...")
+    maxit = min(160, 45 + 30 * nL)
     res = differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=maxit,
-                                 popsize=20, seed=1, polish=False, tol=1e-9)
+                                 popsize=22, seed=1, polish=False, tol=1e-9)
 
     def resid(x):
-        ds, scs = unpack(x)
-        T = _tmm(ld, mats, ds, scs, nds, kds)
+        ds, scs, egs = unpack(x)
+        T = _tmm(ld, mats, ds, scs, egs, nds, kds)
         e = T - td
-        return np.where(np.isfinite(e), e, 1e6)
+        e = np.where(np.isfinite(e), e, 1e6)
+        return np.concatenate([e, penalidades(scs, egs)])
 
     try:
         rt = least_squares(resid, x0=res.x, bounds=(lo, hi), method='trf',
-                           loss='soft_l1', max_nfev=1000)
+                           loss='soft_l1', max_nfev=1200)
         xb = rt.x
     except Exception:
         xb = res.x
 
-    ds, scs = unpack(xb)
-    T_fit = _tmm(lam, mats, ds, scs, n_sub, k_sub)
+    ds, scs, egs = unpack(xb)
+    T_fit = _tmm(lam, mats, ds, scs, egs, n_sub, k_sub)
+    egaps = [float(e) if e is not None else float(er)
+             for e, er in zip(egs, eg_ref)]
     camadas_nk = []
-    for mat, sc in zip(mats, scs):
-        nk = _indice(lam, mat, sc)
+    for mat, sc, eg in zip(mats, scs, egs):
+        nk = _indice(lam, mat, sc, eg)
         camadas_nk.append((mat['nome'], nk.real, nk.imag))
+
+    # flags de limite atingido (sinaliza baixa confianca / degenerescencia)
+    tol = 1e-3
+    lim_esp = [ds[i] <= faixa[i][0] * (1 + tol) or ds[i] >= faixa[i][1] * (1 - tol)
+               for i in range(nL)]
+    lim_n = [abs(scs[i] - 1) >= win * (1 - tol) for i in range(nL)]
+    lim_eg = [bool(extrair_material and abs(egaps[i] - eg_ref[i]) >= DELTA_EGAP * (1 - tol))
+              for i in range(nL)]
+    no_limite = [bool(lim_esp[i] or lim_n[i] or lim_eg[i]) for i in range(nL)]
+
     erros = erro_por_regiao(lam, T_fit, T_film)
-    log("Empilhamento: " + " | ".join(f"{m['nome']}={d:.0f}nm"
-                                       for m, d in zip(mats, ds))
+    log("Empilhamento: " + " | ".join(f"{m['nome']}={d:.0f}nm(Eg={g:.2f})"
+                                       for m, d, g in zip(mats, ds, egaps))
         + f"  | RMS total={erros['total']:.1f}%T")
-    return {'espessuras': ds, 'n_scale': scs, 'T_fit': T_fit,
+    return {'espessuras': ds, 'n_scale': scs, 'egaps': egaps, 'T_fit': T_fit,
             'erros': erros, 'materiais': [m['nome'] for m in mats],
+            'egaps_ref': list(eg_ref), 'no_limite': no_limite,
+            'extraido': bool(extrair_material),
             'camadas_nk': camadas_nk, 'lam': lam}
 
 
-def ajustar_multicamada_melhor(lam, T_film, n_sub, k_sub, camadas, log=lambda s: None):
-    """Testa o empilhamento COM e SEM o ajuste fino de indice e retorna o melhor
-    (o usuario nao decide; o software escolhe o de menor erro total)."""
+def ajustar_multicamada_melhor(lam, T_film, n_sub, k_sub, camadas,
+                               extrair_material=True, log=lambda s: None):
+    """Modo padrao: EXTRAI n/Egap/espessura por camada (ancorado).
+
+    Se extrair_material=False, cai no modo antigo e testa COM e SEM o ajuste
+    fino de indice, escolhendo o de menor erro."""
+    if extrair_material:
+        r = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
+                                extrair_material=True, log=log)
+        r['ajuste_indice'] = True
+        return r
     log('Testando SEM ajuste fino de indice...')
-    r_sem = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas, ajustar_indice=False, log=log)
+    r_sem = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
+                                ajustar_indice=False, extrair_material=False, log=log)
     log('Testando COM ajuste fino de indice...')
-    r_com = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas, ajustar_indice=True, log=log)
+    r_com = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
+                                ajustar_indice=True, extrair_material=False, log=log)
     usa_com = r_com['erros']['total'] <= r_sem['erros']['total']
     melhor = r_com if usa_com else r_sem
-    outro = r_sem if usa_com else r_com
     melhor['ajuste_indice'] = usa_com
-    log(f"Melhor: {'COM' if usa_com else 'SEM'} ajuste de indice "
-        f"(RMS {melhor['erros']['total']:.1f}% vs {outro['erros']['total']:.1f}%)")
     return melhor
 
 
@@ -179,16 +237,19 @@ try:
         terminado = pyqtSignal(dict)
         erro = pyqtSignal(str)
 
-        def __init__(self, lam, T_film, n_sub, k_sub, camadas):
+        def __init__(self, lam, T_film, n_sub, k_sub, camadas, extrair_material=True):
             super().__init__()
             self.lam, self.T_film = lam, T_film
             self.n_sub, self.k_sub = n_sub, k_sub
             self.camadas = camadas
+            self.extrair_material = extrair_material
 
         def run(self):
             try:
                 r = ajustar_multicamada_melhor(self.lam, self.T_film, self.n_sub,
-                                               self.k_sub, self.camadas, log=self.log.emit)
+                                               self.k_sub, self.camadas,
+                                               extrair_material=self.extrair_material,
+                                               log=self.log.emit)
                 self.terminado.emit(r)
             except Exception as e:
                 import traceback
