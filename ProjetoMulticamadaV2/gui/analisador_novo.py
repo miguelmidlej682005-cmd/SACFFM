@@ -396,12 +396,33 @@ class Analisador(QMainWindow):
         for it in self.lista_cam.selectedItems():
             self.lista_cam.takeItem(self.lista_cam.row(it))
 
+    def _egap_biblioteca(self, nome):
+        """Egap do material (por nome) na biblioteca; None se nao achar."""
+        try:
+            for m in carregar_biblioteca():
+                if m.get('nome') == nome:
+                    return m.get('params', {}).get('Egap')
+        except Exception:
+            pass
+        return None
+
+    def _n_por_camada(self, r):
+        """n@633 de cada camada, a partir de camadas_nk (topo->substrato)."""
+        out = []
+        for nome, nreal, kimag in r.get('camadas_nk', []):
+            out.append(float(np.interp(633, r['lam'], nreal)))
+        return out
+
     def _empilhamento_ok(self, r):
         self.resultado = r
         e = r['erros']
         self._campos['espessura'].setText(' / '.join(f'{d:.0f}' for d in r['espessuras']))
-        self._campos['egap'].setText('-')
-        self._campos['n633'].setText('-')
+        # Egap e n de CADA camada (nao apenas 1 valor)
+        egaps = [self._egap_biblioteca(m) for m in r['materiais']]
+        self._campos['egap'].setText(
+            ' / '.join(f'{g:.3f}' if g is not None else '-' for g in egaps))
+        n633 = self._n_por_camada(r)
+        self._campos['n633'].setText(' / '.join(f'{v:.3f}' for v in n633) if n633 else '-')
         self._campos['rmsb'].setText(f"{e['borda']:.2f}")
         self._campos['rmsv'].setText(f"{e['visivel']:.2f}")
         self._campos['rmsn'].setText(f"{e['NIR']:.2f}")
@@ -477,10 +498,23 @@ class Analisador(QMainWindow):
         else:  # ── multicamada
             linhas.append(f"Ajuste fino de indice: {'sim' if r.get('ajuste_indice') else 'nao'}")
             linhas.append('')
-            linhas.append('Camadas (topo -> substrato):')
+            linhas.append('CARACTERISTICAS DE CADA CAMADA (topo -> substrato):')
             ns = r.get('n_scale', [1.0] * len(r['materiais']))
-            for nome, d, sc in zip(r['materiais'], r['espessuras'], ns):
-                linhas.append(f"  {nome}: espessura = {d:.1f} nm | n_scale = {sc:.3f}")
+            nk = r.get('camadas_nk', [])
+            for i, (nome, d, sc) in enumerate(zip(r['materiais'], r['espessuras'], ns)):
+                linhas.append('')
+                linhas.append(f"  Camada {i+1}: {nome}")
+                linhas.append(f"    espessura = {d:.1f} nm")
+                if i < len(nk):
+                    _, nreal, kimag = nk[i]
+                    n633 = float(np.interp(633, r['lam'], nreal))
+                    k633 = float(np.interp(633, r['lam'], kimag))
+                    linhas.append(f"    n (633 nm) = {n633:.3f}")
+                    linhas.append(f"    k (633 nm) = {k633:.4f}")
+                g = self._egap_biblioteca(nome)
+                if g is not None:
+                    linhas.append(f"    Egap = {g:.3f} eV")
+                linhas.append(f"    ajuste fino n (n_scale) = {sc:.3f}")
         self.txt_todos.setPlainText('\n'.join(linhas))
 
     def _ajuste_erro(self, msg):
