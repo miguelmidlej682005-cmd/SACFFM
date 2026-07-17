@@ -39,7 +39,14 @@ from core.motor_multicamada import carregar_biblioteca, MulticamadaWorker
 
 
 def carregar_csv(path):
-    """Lê CSV λ(nm),%T detectando cabeçalho/delimitador e vírgula decimal."""
+    """Le espectro (coluna x, coluna %T) de forma robusta.
+
+    Aceita: cabecalho de texto ou sem cabecalho; delimitador , ; TAB ou espaco;
+    virgula OU ponto como decimal; coluna x em COMPRIMENTO DE ONDA (nm) ou em
+    ENERGIA (eV) - detecta e converte eV->nm. Usa as duas primeiras colunas
+    numericas (x, %T); colunas extras (ex.: substrato no arquivo de multicamada)
+    sao ignoradas aqui.
+    """
     linhas = open(path, encoding='utf-8', errors='ignore').readlines()
     delim, ini = ',', 0
     for i, ln in enumerate(linhas):
@@ -73,6 +80,10 @@ def carregar_csv(path):
         except ValueError:
             continue
     d = np.column_stack([xs, ys])
+    d = d[np.isfinite(d[:, 0]) & np.isfinite(d[:, 1])]
+    # coluna x em energia (eV, valores ~1-6) em vez de nm (~200-1100)? converte.
+    if len(d) and np.nanmax(d[:, 0]) < 50:
+        d[:, 0] = 1239.84 / d[:, 0]
     return d[d[:, 0].argsort()]
 
 
