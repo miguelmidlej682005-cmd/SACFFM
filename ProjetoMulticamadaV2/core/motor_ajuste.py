@@ -27,16 +27,19 @@ if _ROOT not in sys.path:
 from scipy.optimize import differential_evolution, least_squares
 from core.physics import compute_complex_index
 from core.pre_analysis import estimate_initial_params, estimate_egap
+from data.materials import MODEL_CONFIGS
 
 MODELO = 'Tauc-Lorentz (Semicondutor)'
 REGIOES = [('borda', 350, 460), ('visivel', 460, 750), ('NIR', 750, 1100)]
 
 
 def _indice(lam, p):
-    """Índice complexo (Tauc-Lorentz) com cauda de Urbach abaixo do gap."""
-    nk = compute_complex_index(lam, MODELO, p)
+    """Índice complexo do material. Modelo em p['_modelo'] (default Tauc-Lorentz).
+    Cauda de Urbach abaixo do gap so se aplica ao Tauc-Lorentz."""
+    model = p.get('_modelo', MODELO)
+    nk = compute_complex_index(lam, model, p)
     ku = p.get('k_urbach', 0.0)
-    if ku and ku > 0:
+    if ku and ku > 0 and 'Tauc' in model and 'Egap' in p:
         E = 1239.84 / (lam + 1e-9)
         Eu = max(p.get('E_urbach', 0.1), 0.02)
         nk = nk.real + 1j * (nk.imag + ku * np.minimum(np.exp((E - p['Egap']) / Eu), 1.0))
@@ -165,6 +168,111 @@ def ajustar_monocamada(lam, T_film, n_sub, k_sub, log=lambda s: None):
     }
 
 
+# ── Ajuste automatico testando VARIOS modelos ──────────────────────────────
+def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
+    """Ajusta uma monocamada com UM modelo especifico (Cauchy/Tauc/Wemple/Drude)."""
+    cfg = MODEL_CONFIGS.get(model)
+    if not cfg:
+        return None
+    if pre.get('n_at_fringes'):
+        n_est = float(np.median(list(pre['n_at_fringes'].values())))
+        ee = pre.get('egap_estimate') or 3.6
+        nd = pre['nd_optical'] or (n_est * (pre['d_estimate'] or 300.0))
+        d_c = nd / n_est
+        d_lo, d_hi = d_c * 0.55, d_c * 1.5
+        d0 = float(np.clip(pre.get('d_estimate') or d_c, d_lo, d_hi))
+    else:
+        ee = estimate_egap(lam, T_film)[0] or 3.7
+        d_lo, d_hi = 40.0, 250.0
+        d0 = 150.0
+
+    base = {'_modelo': model}
+    keys, lo, hi = [], [], []
+    for (k, v, mn, mx) in cfg:
+        base[k] = v
+        keys.append(k)
+        if k == 'espessura':
+            lo.append(d_lo); hi.append(d_hi); base[k] = d0
+        elif k == 'Egap':
+            lo.append(ee - 0.2); hi.append(ee + 0.2); base[k] = ee
+        else:
+            lo.append(mn); hi.append(mx)
+    tem_urbach = 'Tauc' in model
+    if tem_urbach:
+        base['k_urbach'] = 0.0; base['E_urbach'] = 0.1
+    lo = list(lo) + [0.0] + ([0.0, 0.03] if tem_urbach else [])
+    hi = list(hi) + [18.0] + ([0.15, 0.60] if tem_urbach else [])
+    nK = len(keys)
+
+    def unpack(x):
+        p = dict(base)
+        for i, k in enumerate(keys):
+            p[k] = x[i]
+        dd = x[nK]
+        if tem_urbach:
+            p['k_urbach'] = x[nK + 1]; p['E_urbach'] = x[nK + 2]
+        return p, dd
+
+    step = max(1, len(lam) // 90)
+    ld, td = lam[::step], T_film[::step]
+    nds, kds = n_sub[::step], k_sub[::step]
+
+    def obj(x):
+        p, dd = unpack(x)
+        T = _T(ld, p, nds, kds, dd, 7)
+        return 1e9 if not np.all(np.isfinite(T)) else float(np.mean((T - td) ** 2))
+
+    res = differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=25,
+                                 popsize=12, seed=1, polish=False, tol=1e-8)
+
+    def resid(x):
+        p, dd = unpack(x)
+        T = _T(ld, p, nds, kds, dd, 7)
+        e = T - td
+        return np.where(np.isfinite(e), e, 1e6)
+
+    try:
+        rt = least_squares(resid, x0=res.x, bounds=(lo, hi), method='trf',
+                           loss='soft_l1', max_nfev=500)
+        xb = rt.x
+    except Exception:
+        xb = res.x
+
+    p, dd = unpack(xb)
+    T_fit = _T(lam, p, n_sub, k_sub, dd, 13)
+    nk = _indice(lam, p)
+    alpha = 4 * np.pi * nk.imag / (lam * 1e-7)
+    return {'modelo': model, 'params': p, 'delta_d': dd, 'T_fit': T_fit,
+            'n': nk.real, 'k': nk.imag, 'alpha': alpha,
+            'erros': erro_por_regiao(lam, T_fit, T_film), 'lam': lam}
+
+
+def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
+    """Testa varios modelos e retorna o de MENOR erro total (com o ranking)."""
+    lam = np.asarray(lam, float); T_film = np.asarray(T_film, float)
+    n_sub = np.asarray(n_sub, float); k_sub = np.asarray(k_sub, float)
+    if modelos is None:
+        modelos = ['Cauchy (Transparente)', 'Tauc-Lorentz (Semicondutor)',
+                   'Wemple-DiDomenico (Físico)']
+    pre = estimate_initial_params(lam, T_film, np.clip(T_film * 0 + 0.92, 0, 1))
+    resultados = []
+    for m in modelos:
+        try:
+            r = _ajustar_modelo(lam, T_film, n_sub, k_sub, m, pre, log)
+            if r:
+                resultados.append(r)
+                log(f"  {m}: RMS total = {r['erros']['total']:.2f} %T")
+        except Exception as e:
+            log(f"  {m}: falhou ({e})")
+    if not resultados:
+        return None
+    resultados.sort(key=lambda r: r['erros']['total'])
+    melhor = resultados[0]
+    melhor['ranking'] = [(r['modelo'], r['erros']['total']) for r in resultados]
+    log(f"Melhor modelo: {melhor['modelo']}  (RMS {melhor['erros']['total']:.2f} %T)")
+    return melhor
+
+
 # ── Worker para a GUI (opcional, só se PyQt estiver disponível) ─────────────
 try:
     from PyQt5.QtCore import QObject, pyqtSignal
@@ -181,8 +289,12 @@ try:
 
         def run(self):
             try:
-                r = ajustar_monocamada(self.lam, self.T_film, self.n_sub,
-                                       self.k_sub, log=self.log.emit)
+                # Ajuste automatico = testa varios modelos e escolhe o de menor erro.
+                r = ajustar_auto(self.lam, self.T_film, self.n_sub,
+                                 self.k_sub, log=self.log.emit)
+                if r is None:
+                    self.erro.emit('Nenhum modelo convergiu.')
+                    return
                 self.terminado.emit(r)
             except Exception as e:
                 import traceback

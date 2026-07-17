@@ -60,6 +60,48 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
+Tres adicoes grandes na interface nova:
+
+1. **Ajuste automatico multi-modelo** (core/motor_ajuste.py): o "AJUSTE AUTOMATICO"
+   agora testa Cauchy, Tauc-Lorentz e Wemple e fica com o de MENOR erro (funcoes
+   `_ajustar_modelo` e `ajustar_auto`; MotorWorker passa a usar ajustar_auto). A GUI
+   mostra o modelo vencedor e o ranking. No TM36 o Tauc-Lorentz vence (RMS 1.2%,
+   melhor que antes) e o sobressinal da borda sumiu -> resolve a regressao que o
+   usuario notou. (Responde tambem "qual modelo o automatico usa": agora testa varios.)
+
+2. **Biblioteca de materiais editavel** (data/biblioteca_materiais.json): lista de
+   materiais (nome, modelo, constantes opticas, faixa de espessura). Seed com
+   GaN + AlGaN (Al0.07/0.24/0.37) — VALORES DE PARTIDA, precisam ser calibrados
+   pelo usuario para bons fits de multicamada.
+
+3. **Montador de empilhamento** (gui/stack_builder.py + core/motor_multicamada.py):
+   o pesquisador monta o stack escolhendo cada camada apenas por MATERIAL (NAO
+   informa espessura - ele nao sabe de antemao), ARRASTA para reordenar (topo=ar,
+   base=substrato), e ajusta — o software conhece material/numero/ordem e
+   DETERMINA as espessuras (busca na faixa larga do material) + indice fino (+-12%).
+   IMPORTANTE: a qualidade depende da biblioteca estar CALIBRADA para os materiais
+   do usuario; com os valores-exemplo o fit sai grosseiro (~8-10% RMS). Proximo
+   passo natural: calibrar a biblioteca a partir das monocamadas do usuario.
+
+   ATUALIZACAO (mesmo dia): o empilhamento passou a ser um PAINEL FIXO na pagina
+   principal (grupo "3. Camadas" em gui/analisador_novo.py), nao mais um dialogo
+   separado. O botao unico "AJUSTAR" decide: lista vazia -> 1 camada (multi-modelo);
+   com materiais -> empilhamento. O usuario NAO informa espessura (so material +
+   ordem, arrastando). O ajuste fino de indice deixou de ser opcao: o software
+   TESTA com e sem e fica com o de menor erro (ajustar_multicamada_melhor). Painel
+   esquerdo virou rolavel (QScrollArea) para caber. O stack_builder.py (dialogo)
+   ficou obsoleto mas nao foi removido.
+   Erro por regiao, exporta CSV/PNG. Acessivel em Outras ferramentas -> Montar
+   empilhamento. Motor testado headless (roda; qualidade depende da calibracao da
+   biblioteca).
+
+Verificacao: todos os arquivos NOVOS compilam (stack_builder, motor_multicamada,
+mapa_erro, biblioteca JSON valida); multi-modelo validado headless no TM36. Os
+editados (analisador_novo, motor_ajuste) nao compilam pelo mount truncado do
+sandbox, mas as edicoes foram conferidas via leitura do host. Testar com
+`python analisador.py`.
+
 ### 2026-07-16 — Mapa de Erro reformulado (gui/mapa_erro.py)
 Novo mapa de erro util de verdade, para a GUI nova (o antigo gui/mapping_dialog.py
 segue intacto para o app antigo). MapaErroDialog:

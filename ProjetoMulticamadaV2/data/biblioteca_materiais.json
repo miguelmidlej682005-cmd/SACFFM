@@ -1,0 +1,29 @@
+{
+  "_ajuda": "Biblioteca de materiais para o montador de empilhamento (stack). EDITAVEL: adicione/edite materiais. Cada material tem: nome, modelo, params (constantes opticas do modelo), espessura_nm (chute inicial tipico) e faixa_nm [min,max] para o ajuste. Modelos disponiveis: 'Tauc-Lorentz (Semicondutor)', 'Cauchy (Transparente)', 'Wemple-DiDomenico (Fisico)'. Valores abaixo sao pontos de partida razoaveis para nitretos (GaN/AlGaN) - refine conforme suas amostras.",
+  "materiais": [
+    {
+      "nome": "GaN",
+      "modelo": "Tauc-Lorentz (Semicondutor)",
+      "params": {"permissiv_fundo": 5.0, "A": 90.0, "E0_pico": 5.5, "C_alarg": 1.2, "Egap": 3.42, "fator_plasma": 0.0, "gama_colis": 0.1, "k_urbach": 0.05, "E_urbach": 0.10},
+      "espessura_nm": 1000, "faixa_nm": [50, 2000]
+    },
+    {
+      "nome": "Al0.07Ga0.93N",
+      "modelo": "Tauc-Lorentz (Semicondutor)",
+      "params": {"permissiv_fundo": 4.8, "A": 90.0, "E0_pico": 5.7, "C_alarg": 1.2, "Egap": 3.55, "fator_plasma": 0.0, "gama_colis": 0.1, "k_urbach": 0.05, "E_urbach": 0.10},
+      "espessura_nm": 800, "faixa_nm": [20, 1500]
+    },
+    {
+      "nome": "Al0.24Ga0.76N",
+      "modelo": "Tauc-Lorentz (Semicondutor)",
+      "params": {"permissiv_fundo": 4.5, "A": 85.0, "E0_pico": 6.0, "C_alarg": 1.3, "Egap": 3.90, "fator_plasma": 0.0, "gama_colis": 0.1, "k_urbach": 0.05, "E_urbach": 0.10},
+      "espessura_nm": 116, "faixa_nm": [20, 1500]
+    },
+    {
+      "nome": "Al0.37Ga0.63N",
+      "modelo": "Tauc-Lorentz (Semicondutor)",
+      "params": {"permissiv_fundo": 4.2, "A": 80.0, "E0_pico": 6.3, "C_alarg": 1.3, "Egap": 4.20, "fator_plasma": 0.0, "gama_colis": 0.1, "k_urbach": 0.05, "E_urbach": 0.10},
+      "espessura_nm": 166, "faixa_nm": [20, 1500]
+    }
+  ]
+}
