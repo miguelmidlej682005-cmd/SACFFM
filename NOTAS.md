@@ -102,6 +102,41 @@ caracteristica de cada camada, DESMARCAR e montar o empilhamento (materiais+orde
 OBS composicao: TM85 foi rodada como GaN + AlGaN_Al75 (nomes da biblioteca sao a
 receita, nao a composicao medida Al0.24) -> confirmar mapeamento receita->composicao.
 
+### 2026-07-17 — Re-teste completo pos-calibracao (10 mono + 8 multi) em pasta a parte
+Rodei TODAS as amostras com a biblioteca calibrada. Saida em
+VersaoRecenteICLPP/teste_pos_calibracao/ (mono_*.png, multi_*.png, 2 paineis,
+resumo_monocamadas.csv, resumo_multicamadas.csv).
+Monocamadas (auto Cauchy/Tauc/Wemple) RMS total: S_0_60 1.46, S_50_30 2.69,
+S_50_60 1.16, S_50_90 1.27, S_75_30 2.11, S_75_60 1.00, S_75_90 3.17,
+S_100_30 1.55, S_100_60 1.00, S_100_90 2.31 %T (medias ~1.7%).
+Multicamadas (biblioteca calibrada) RMS total: TM88 1.6, TM87 2.1, TM80 2.2,
+TM86 2.5, TM81 2.7, TM85 3.9, TM79 5.4, TM89 5.5 %T. Resumo multi agora traz
+n@633 por camada. Stacks usados: TM79/80/81/85/86/88 = GaN+AlGaN_Al75;
+TM87 = GaN+AlGaN_Al50+AlGaN_Al75; TM89 = GaN+AlGaN_Al75+AlGaN_Al50+AlGaN_Al75.
+Substrato = vidro n=1.51 constante (decisao do usuario: descartar vidro.csv medido).
+NOTA tecnica: o mount do sandbox trunca arquivos recem-editados; o teste foi
+rodado com copias nativas dos motores (identicas ao repo) -> resultados batem
+com o run calibrado anterior.
+
+### 2026-07-17 — EXTRACAO de n/Egap/espessura por camada (multicamada) — ancorada
+Antes: no ajuste multicamada o Egap e o n(lam) eram TRAVADOS na biblioteca; so a
+espessura (+ escala de indice +-12%) era ajustada. O Egap "saia" igual ao
+gabarito porque era imposto, nao medido.
+Agora (core/motor_multicamada.py): novo modo extrair_material=True (PADRAO) deixa
+LIVRES, por camada: espessura, escala de indice e Egap — porem ANCORADOS por
+regularizacao (penaliza desvio do valor de referencia: DELTA_EGAP=0.30eV,
+SIG_EGAP=0.15, WIN_NSCALE=0.12, W_REG=0.10). Evita a degenerescencia.
+O motor agora retorna 'egaps' (extraido por camada), 'egaps_ref' e 'no_limite'
+(flag de parametro que encostou no limite = baixa confianca).
+GUI (analisador_novo.py): campos Egap e n mostram o valor EXTRAIDO por camada;
+'*' marca camada que encostou no limite; o expandir detalha Egap extraido vs ref
+e escala de indice. Worker usa extrair_material=True por padrao.
+Validacao headless: TM85 (2 cam) RMS 3.9->3.4%, Egap GaN 3.475 (ref 3.503),
+Al75 3.769 (ref 3.887); TM89 (4 cam) RMS 5.5->5.05%, Egaps 3.26-4.04 fisicos.
+GaN ainda tende ao piso de indice (n633~2.1 vs 2.38 mono) -> sinal real de que o
+GaN nas heteroestruturas quer indice menor (composicao/troca com espessura).
+Confiavel p/ 1-2 camadas; 3-4 sao estimativas (materiais repetidos = degenerado).
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 

@@ -416,13 +416,19 @@ class Analisador(QMainWindow):
     def _empilhamento_ok(self, r):
         self.resultado = r
         e = r['erros']
-        self._campos['espessura'].setText(' / '.join(f'{d:.0f}' for d in r['espessuras']))
-        # Egap e n de CADA camada (nao apenas 1 valor)
-        egaps = [self._egap_biblioteca(m) for m in r['materiais']]
+        flags = r.get('no_limite', [False] * len(r['espessuras']))
+        def mark(i, s):
+            return s + ('*' if i < len(flags) and flags[i] else '')
+        self._campos['espessura'].setText(
+            ' / '.join(mark(i, f'{d:.0f}') for i, d in enumerate(r['espessuras'])))
+        # Egap EXTRAIDO de cada camada (ancorado); '*' = encostou no limite (baixa confianca)
+        egaps = r.get('egaps') or [self._egap_biblioteca(m) for m in r['materiais']]
         self._campos['egap'].setText(
-            ' / '.join(f'{g:.3f}' if g is not None else '-' for g in egaps))
+            ' / '.join(mark(i, f'{g:.3f}') if g is not None else '-'
+                       for i, g in enumerate(egaps)))
         n633 = self._n_por_camada(r)
-        self._campos['n633'].setText(' / '.join(f'{v:.3f}' for v in n633) if n633 else '-')
+        self._campos['n633'].setText(
+            ' / '.join(mark(i, f'{v:.3f}') for i, v in enumerate(n633)) if n633 else '-')
         self._campos['rmsb'].setText(f"{e['borda']:.2f}")
         self._campos['rmsv'].setText(f"{e['visivel']:.2f}")
         self._campos['rmsn'].setText(f"{e['NIR']:.2f}")
@@ -496,14 +502,20 @@ class Analisador(QMainWindow):
                 for m, err in r['ranking']:
                     linhas.append(f"  {m}: {err:.2f}")
         else:  # ── multicamada
-            linhas.append(f"Ajuste fino de indice: {'sim' if r.get('ajuste_indice') else 'nao'}")
+            extraido = r.get('extraido')
+            linhas.append('Modo: ' + ('EXTRACAO de n/Egap/espessura por camada (ancorado)'
+                                       if extraido else 'materiais fixos, so espessura'))
             linhas.append('')
             linhas.append('CARACTERISTICAS DE CADA CAMADA (topo -> substrato):')
             ns = r.get('n_scale', [1.0] * len(r['materiais']))
             nk = r.get('camadas_nk', [])
+            egaps = r.get('egaps', [None] * len(r['materiais']))
+            egref = r.get('egaps_ref', [None] * len(r['materiais']))
+            flags = r.get('no_limite', [False] * len(r['materiais']))
             for i, (nome, d, sc) in enumerate(zip(r['materiais'], r['espessuras'], ns)):
                 linhas.append('')
-                linhas.append(f"  Camada {i+1}: {nome}")
+                aviso = '   [!] encostou no limite — baixa confianca' if (i < len(flags) and flags[i]) else ''
+                linhas.append(f"  Camada {i+1}: {nome}{aviso}")
                 linhas.append(f"    espessura = {d:.1f} nm")
                 if i < len(nk):
                     _, nreal, kimag = nk[i]
@@ -511,10 +523,13 @@ class Analisador(QMainWindow):
                     k633 = float(np.interp(633, r['lam'], kimag))
                     linhas.append(f"    n (633 nm) = {n633:.3f}")
                     linhas.append(f"    k (633 nm) = {k633:.4f}")
-                g = self._egap_biblioteca(nome)
-                if g is not None:
-                    linhas.append(f"    Egap = {g:.3f} eV")
-                linhas.append(f"    ajuste fino n (n_scale) = {sc:.3f}")
+                if i < len(egaps) and egaps[i] is not None:
+                    ref = f" (ref. {egref[i]:.3f})" if (i < len(egref) and egref[i] is not None and extraido) else ''
+                    linhas.append(f"    Egap = {egaps[i]:.3f} eV{ref}")
+                linhas.append(f"    escala de indice (n_scale) = {sc:.3f}")
+            if extraido:
+                linhas.append('')
+                linhas.append('(* / [!] = parametro no limite permitido; leia como estimativa)')
         self.txt_todos.setPlainText('\n'.join(linhas))
 
     def _ajuste_erro(self, msg):
