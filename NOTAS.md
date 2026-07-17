@@ -60,6 +60,22 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-07-17 — Importador robusto (aceita todos os formatos) + teste final de tudo
+- **Importador (carregar_csv em gui/analisador_novo.py):** agora aceita os 5
+  formatos usados: `;`+virgula-decimal sem cabecalho (S_*.csv); virgula+ponto com
+  cabecalho de texto (vidro/TM36); ENERGIA (eV) com 3 colunas (multicamadas);
+  eV multicoluna (gabaritos _curvas.txt). Correcao chave: detecta coluna x em eV
+  (max < 50) e converte para nm (1239.84/E). Testado nos 5 formatos: todos caem
+  em 190-1100nm corretamente.
+- **Teste final de TODAS as amostras** (18): 10 monocamadas (S_*) com o auto
+  multi-modelo -> RMS 1.0-2.7% (media ~1.6%), modelo escolhido automaticamente
+  (Tauc-Lorentz na maioria, Cauchy nas finas/transparentes). 8 multicamadas
+  (TM79-89) com as receitas -> RMS 5-9% (biblioteca NAO calibrada; espessuras
+  batem nos limites). Graficos + resumos em
+  VersaoRecenteICLPP/teste_final_todas_amostras/.
+- Conclusao: monocamadas otimas; multicamadas so ficarao boas apos calibrar a
+  biblioteca de materiais (proximo passo pendente).
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 
