@@ -218,7 +218,9 @@ class Analisador(QMainWindow):
         gc.addWidget(self.chk_desconhecida)
         info = QLabel('Desmarque para informar a estrutura conhecida: adicione os '
                       'materiais do TOPO (ar) para o SUBSTRATO e arraste para '
-                      'reordenar. A espessura sai do ajuste (nao precisa informar).')
+                      'reordenar. A espessura nominal e OPCIONAL: informe se '
+                      'souber (trava a busca em +-30%), ou deixe "nao sei" que o '
+                      'ajuste descobre sozinho.')
         info.setWordWrap(True); info.setStyleSheet('color:#666; font-size:8pt;')
         gc.addWidget(info)
         hcam = QHBoxLayout()
@@ -226,6 +228,20 @@ class Analisador(QMainWindow):
         for m in self.biblioteca:
             self.combo_mat.addItem(m['nome'], m)
         hcam.addWidget(self.combo_mat, 1)
+        hcam.addWidget(QLabel('esp.:'))
+        self.spin_esp = QDoubleSpinBox()
+        self.spin_esp.setRange(0.0, 100000.0)
+        self.spin_esp.setDecimals(0)
+        self.spin_esp.setSingleStep(50.0)
+        self.spin_esp.setSuffix(' nm')
+        self.spin_esp.setValue(0.0)
+        # 0 aparece como "nao sei" -> deixa explicito que informar e OPCIONAL
+        self.spin_esp.setSpecialValueText('nao sei')
+        self.spin_esp.setToolTip('Espessura nominal desta camada (opcional).\n'
+                                 '0 = "nao sei": o ajuste determina a espessura.\n'
+                                 '>0: trava a busca em +-30% do valor informado.')
+        self.spin_esp.setFixedWidth(90)
+        hcam.addWidget(self.spin_esp)
         self.btn_addc = QPushButton('Adicionar')
         self.btn_addc.clicked.connect(self.adicionar_camada)
         hcam.addWidget(self.btn_addc)
@@ -398,7 +414,7 @@ class Analisador(QMainWindow):
         self.thread.start()
 
     def _toggle_desconhecida(self, checado):
-        for w in (self.combo_mat, self.btn_addc, self.lista_cam,
+        for w in (self.combo_mat, self.spin_esp, self.btn_addc, self.lista_cam,
                   self.btn_remc, self.btn_clrc):
             w.setEnabled(not checado)
 
@@ -411,21 +427,21 @@ class Analisador(QMainWindow):
         if not m:
             return
         faixa = m.get('faixa_nm')
-        # Espessura NOMINAL opcional (0 = deixar o ajuste descobrir). Se informada,
-        # a busca dessa camada e travada em +-30% dela — quebra a degenerescencia
-        # de empilhamentos com muitas camadas. Vale para qualquer material.
-        dn, ok = QInputDialog.getDouble(
-            self, 'Espessura nominal (opcional)',
-            f'{m["nome"]}: espessura nominal em nm\n(0 = deixar o ajuste determinar)',
-            0.0, 0.0, 100000.0, 0)
+        # Espessura NOMINAL opcional, lida do campo fixo (0 = "nao sei"). Se
+        # informada (>0), a busca dessa camada e travada em +-30% dela — quebra a
+        # degenerescencia de empilhamentos com camadas de indice parecido. Vale
+        # para qualquer material.
+        dn = float(self.spin_esp.value())
         dado = {'material': m, 'faixa': faixa}
-        rot = m['nome'] + (f'  ({faixa[0]:.0f}-{faixa[1]:.0f} nm)' if faixa else '')
-        if ok and dn > 0:
+        if dn > 0:
             dado['d0'] = dn
             rot = m['nome'] + f'  (nominal ~{dn:.0f} nm)'
+        else:
+            rot = m['nome'] + '  (espessura: ajuste determina)'
         it = QListWidgetItem(rot)
         it.setData(Qt.UserRole, dado)
         self.lista_cam.addItem(it)
+        self.spin_esp.setValue(0.0)   # volta p/ "nao sei" para a proxima camada
 
     def remover_camada(self):
         for it in self.lista_cam.selectedItems():
