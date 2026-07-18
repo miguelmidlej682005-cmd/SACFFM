@@ -175,8 +175,18 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
         + ("extraindo n/Egap/espessura (ancorado)" if extrair_material
            else "so espessura (+indice)") + "...")
     maxit = min(160, 45 + 30 * nL)
-    res = differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=maxit,
-                                 popsize=22, seed=1, polish=False, tol=1e-9)
+    # MULTI-SEMENTE: a superficie de erro de empilhamentos e cheia de minimos
+    # locais (degenerescencia de muitas camadas). Roda a busca global com varias
+    # sementes e mantem a melhor -> escapa de minimos ruins. Ganho geral, vale
+    # p/ qualquer material. (Ex.: TM89 4 camadas passou de ~5.4% p/ ~3.4%.)
+    res = None
+    _melhor_fun = float('inf')
+    for _sd in range(1, 6):
+        _rr = differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=maxit,
+                                     popsize=18, seed=_sd, polish=False, tol=1e-9)
+        if _rr.fun < _melhor_fun:
+            _melhor_fun = _rr.fun
+            res = _rr
 
     def resid(x):
         ds, scs, egs = unpack(x)
