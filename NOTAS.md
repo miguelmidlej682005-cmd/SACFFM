@@ -359,6 +359,46 @@ Diagnostico e ganho geral:
   qualquer material. E confirmar a composicao real do TM79 (receita do reator).
 Graficos do teste: VersaoRecenteICLPP/teste_TM79_TM89/.
 
+### 2026-07-17 — ACHADO p/ RELATORIO: amplitude das franjas por regiao = rugosidade
+Doc dedicado: SACFFM/analise_franjas_rugosidade.md.
+Seguindo EXATAMENTE o diagrama (TM79 = GaN + Al0.07, materiais dos filmes certos
+S_0_60 e S_75_90), o PERIODO das franjas casa em todo o espectro (n·d correto) —
+o IR encaixa. Mas a AMPLITUDE das franjas do modelo e forte demais no
+visivel/UV-proximo (400-600nm: exp ~41% vs modelo ~51%) e casa no NIR (750-1100:
+~20% vs ~20%). Esse excesso e LAMBDA-DEPENDENTE (forte no UV, some no IR) = a
+assinatura de RUGOSIDADE de interface/nao-uniformidade (amortecimento
+exp(-(2π σ/λ)²)). Confirmado: espalhamento de espessura ~1.5% baixa a amplitude
+do visivel 51->45% (rumo a 41% exp) e a borda de 3.6->2.7%. Uniforme super-
+amortece o NIR -> o modelo certo e rugosidade lambda-dependente (sigma de
+interface). CONCLUSAO: a discrepancia NAO e erro de composicao (o periodo casa);
+e a rugosidade real das amostras (AlGaN/GaN espessos sobre Si). Trocar o material
+so consertou o periodo (IR); a amplitude excessiva do UV e a rugosidade, efeito
+separado. Resing sec.: offset+batimento no NIR (dispersao/camada fina/substrato).
+ACAO geral proposta: adicionar rugosidade/Δd ao TMM multicamada (o mono ja tem)
+-> melhora fits E extrai sigma como parametro fisico. Vale p/ qualquer material.
+
+### 2026-07-17 — TESTE FINAL v7: multicamadas com as COMPOSICOES DO DIAGRAMA
+Saida: VersaoRecenteICLPP/teste_final_v7/ (T, n/k, alfa + 9 paineis + 3 resumos).
+Recalibrei a biblioteca pelos filmes CORRETOS (lib_diagrama.json): GaN=S_0_60,
+Al0.07=S_75_90, Al0.24=S_50_30, Al0.37=S_75_30. Remontei os empilhamentos pelas
+receitas da imagem do usuario:
+  TM79/85/86 = GaN+Al0.07 ; TM80/81 = GaN+Al0.37 ; TM87 = GaN+Al0.24+Al0.37 ;
+  TM89 = GaN+Al0.07+Al0.24+Al0.37 ; TM88 = GaN+Al0.37 (estrutura NAO esta nas
+  receitas -> palpite).
+RESULTADO (RMS multicamada, composicao correta + multi-semente):
+  TM85 1.85 | TM88 1.91 | TM86 1.96 | TM79 2.11 | TM89 2.54 | TM80 3.34 |
+  TM81 3.45 | TM87 3.74 %  (media ~2.6%).
+  Antes (composicao errada "Al75"): TM79 4.9, TM89 5.4 -> agora 2.1 e 2.5.
+  => usar a COMPOSICAO CERTA foi o que mais destravou os empilhamentos.
+RESSALVA: as espessuras/n POR CAMADA saem degeneradas (GaN e Al0.07 tem indice
+quase igual -> o ajuste nao separa; alguns n633 saem irreais, ex Al0.24=1.32).
+O T-fit e a espessura optica TOTAL estao certos; p/ fixar as espessuras
+individuais e preciso informar as nominais do diagrama (campo ja existe na GUI).
+Residuo remanescente (TM80/81/87 NIR) = a rugosidade da analise anterior.
+MONO e ISABELA: iguais ao v6 (motor mono inalterado). Mono S_* 1.1-2.7%.
+ISABELA vs gabarito: espessura +5-9% (substrato), Egap em todas dentro de
+~±0.15 (TM44 +0.03, TM43 -0.02, TM49 -0.03, TM48 +0.08).
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 
