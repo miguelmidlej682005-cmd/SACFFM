@@ -77,7 +77,7 @@ def _indice(lam, mat, n_scale=1.0, egap=None):
     return nk.real * n_scale + 1j * np.clip(nk.imag, 0.0, K_MAX)
 
 
-def _tmm(lam, mats, ds, scs, egs, n_sub, k_sub):
+def _tmm_once(lam, mats, ds, scs, egs, n_sub, k_sub):
     n0 = 1.0
     ns = n_sub + 1j * k_sub
     M11 = np.ones_like(lam, dtype=complex); M12 = 0j * lam
@@ -106,6 +106,21 @@ def _tmm(lam, mats, ds, scs, egs, n_sub, k_sub):
     return np.nan_to_num(T_fs * (1 - R_sa) / dd)
 
 
+def _tmm(lam, mats, ds, scs, egs, n_sub, k_sub, sigma=0.0, npts=9):
+    """Transmitancia do empilhamento com RUGOSIDADE / nao-uniformidade de
+    espessura: media gaussiana de T sobre uma variacao fracionaria +-sigma das
+    espessuras. Amortece as franjas de forma lambda-dependente (forte no UV,
+    fraca no IR) — a assinatura fisica de interface rugosa. sigma=0 -> ideal."""
+    if sigma < 1e-4:
+        return _tmm_once(lam, mats, ds, scs, egs, n_sub, k_sub)
+    offs = np.linspace(-2 * sigma, 2 * sigma, npts)
+    w = np.exp(-(offs / sigma) ** 2 / 2); w = w / w.sum()
+    T = np.zeros_like(lam)
+    for o, wi in zip(offs, w):
+        T = T + wi * _tmm_once(lam, mats, [d * (1 + o) for d in ds], scs, egs, n_sub, k_sub)
+    return T
+
+
 def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
                         ajustar_indice=True, extrair_material=True,
                         log=lambda s: None):
@@ -132,16 +147,18 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     if extrair_material:
         lo += list(eg_ref - DELTA_EGAP)
         hi += list(eg_ref + DELTA_EGAP)
-    x0 = list(d0) + [1.0] * nL + (list(eg_ref) if extrair_material else [])
+    lo += [0.0]; hi += [0.06]   # RUGOSIDADE sigma (nao-uniformidade fracionaria, 0-6%)
+    x0 = list(d0) + [1.0] * nL + (list(eg_ref) if extrair_material else []) + [0.0]
 
     step = max(1, len(lam) // 120)
     ld, td = lam[::step], T_film[::step]
     nds, kds = n_sub[::step], k_sub[::step]
 
     def unpack(x):
+        sig = float(x[-1])
         ds = list(x[:nL]); scs = list(x[nL:2 * nL])
         egs = list(x[2 * nL:3 * nL]) if extrair_material else [None] * nL
-        return ds, scs, egs
+        return ds, scs, egs, sig
 
     def penalidades(scs, egs):
         """Residuos artificiais que ancoram indice e Egap na referencia."""
@@ -151,8 +168,8 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
         return W_REG * np.array(r)
 
     def obj(x):
-        ds, scs, egs = unpack(x)
-        T = _tmm(ld, mats, ds, scs, egs, nds, kds)
+        ds, scs, egs, sig = unpack(x)
+        T = _tmm(ld, mats, ds, scs, egs, nds, kds, sig, npts=7)
         if not np.all(np.isfinite(T)):
             return 1e9
         mse = float(np.mean((T - td) ** 2))
@@ -177,8 +194,8 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
             res = _rr
 
     def resid(x):
-        ds, scs, egs = unpack(x)
-        T = _tmm(ld, mats, ds, scs, egs, nds, kds)
+        ds, scs, egs, sig = unpack(x)
+        T = _tmm(ld, mats, ds, scs, egs, nds, kds, sig, npts=7)
         e = T - td
         e = np.where(np.isfinite(e), e, 1e6)
         return np.concatenate([e, penalidades(scs, egs)])
@@ -190,8 +207,8 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     except Exception:
         xb = res.x
 
-    ds, scs, egs = unpack(xb)
-    T_fit = _tmm(lam, mats, ds, scs, egs, n_sub, k_sub)
+    ds, scs, egs, sigma = unpack(xb)
+    T_fit = _tmm(lam, mats, ds, scs, egs, n_sub, k_sub, sigma, npts=13)
     egaps = [float(e) if e is not None else float(er)
              for e, er in zip(egs, eg_ref)]
     camadas_nk = []
@@ -211,11 +228,12 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     erros = erro_por_regiao(lam, T_fit, T_film)
     log("Empilhamento: " + " | ".join(f"{m['nome']}={d:.0f}nm(Eg={g:.2f})"
                                        for m, d, g in zip(mats, ds, egaps))
-        + f"  | RMS total={erros['total']:.1f}%T")
+        + f"  | rugosidade={sigma * 100:.1f}%  | RMS total={erros['total']:.1f}%T")
     return {'espessuras': ds, 'n_scale': scs, 'egaps': egaps, 'T_fit': T_fit,
             'erros': erros, 'materiais': [m['nome'] for m in mats],
             'egaps_ref': list(eg_ref), 'no_limite': no_limite,
             'extraido': bool(extrair_material),
+            'rugosidade': float(sigma), 'rugosidade_nm': float(sigma * sum(ds)),
             'camadas_nk': camadas_nk, 'lam': lam}
 
 

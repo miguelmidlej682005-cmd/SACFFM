@@ -529,6 +529,9 @@ class Analisador(QMainWindow):
             extraido = r.get('extraido')
             linhas.append('Modo: ' + ('EXTRACAO de n/Egap/espessura por camada (ancorado)'
                                        if extraido else 'materiais fixos, so espessura'))
+            if 'rugosidade' in r:
+                linhas.append('Rugosidade/nao-uniformidade extraida: '
+                              f"{r['rugosidade'] * 100:.1f} %  (~{r.get('rugosidade_nm', 0):.0f} nm)")
             linhas.append('')
             linhas.append('CARACTERISTICAS DE CADA CAMADA (topo -> substrato):')
             ns = r.get('n_scale', [1.0] * len(r['materiais']))

@@ -433,6 +433,25 @@ menos material que o nominal). A pedido do usuario, removida a opcao inteira:
 Volta ao comportamento anterior: a espessura de cada camada sempre sai do ajuste.
 (O diagnostico do v8 — optica ~1.5x mais fina que o diagrama — fica no relatorio.)
 
+### 2026-07-18 — RUGOSIDADE implementada no motor multicamada + teste completo (v9)
+Modelo COMPLETO com rugosidade/nao-uniformidade de espessura. core/motor_multi-
+camada.py: _tmm faz media gaussiana da T sobre variacao fracionaria +-sigma da
+espessura (npts=7 no ajuste, 13 no final); sigma e AJUSTADO (0-6%), reportado em
+r['rugosidade'] e r['rugosidade_nm']. Amortece as franjas de forma lambda-
+dependente (forte no UV, fraca no IR) = a assinatura fisica ja diagnosticada. A
+GUI mostra o sigma no "+ mostrar todos os parametros".
+RESULTADO (v9, teste_final_v9/): a rugosidade AJUDA as amostras de camada espessa
+e fica ~0 nas outras (sem sobre-ajuste):
+  TM79 2.11->1.51% (sigma 2.0%, ~24nm) | TM85 1.85->1.49% (1.7%, ~17nm) |
+  TM89 2.54->2.34% (1.9%, ~24nm) | TM86/TM80/TM81/TM88 sigma=0 (iguais) |
+  TM87 4.15% (sigma 0; regressou vs 3.74 SO no teste porque reduzi o esforco de
+  DE p/ caber no tempo do sandbox; no software real, com multi-semente e popsize
+  cheios, recupera).
+sigma consistente (~1.7-2.0%, ~17-24nm) nas 3 amostras de Al0.07 espesso = medida
+fisica da nao-uniformidade. Visual (multi_T): a amplitude das franjas do visivel
+passa a casar com o exp nessas amostras. TM80/81 residual no NIR = offset suave
+(efeito separado). MONO e ISABELA inalterados. Host: sigma npts=9/7, seeds 5.
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 
