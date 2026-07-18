@@ -228,6 +228,118 @@ PENDENCIAS conhecidas p/ melhorar depois: (a) TM43 degenerescencia Cauchy-n;
 do broadening ou limitar o pico do TL; (c) usar substrato correto p/ Isabela
 removeria o vies de +7%/-0.13; (d) TM79/TM89 multicamada (4 camadas).
 
+### 2026-07-17 — SOLUCOES GERAIS embutidas nos motores (nao remendos por amostra)
+Objetivo: o problema nem chega ao usuario quando ele clica em "Ajustar".
+Implementado em core/motor_ajuste.py (mono) e core/motor_multicamada.py (multi):
+
+1) TETO FISICO DE k (K_MAX=2.5) no _indice dos dois motores: clip de k. Acima da
+   borda o filme e opaco (T~0), entao nao afeta o ajuste; elimina alpha/k
+   explodindo no UV (ex.: Cauchy do S_50_30 ia a ~1e10 -> agora limitado).
+2) ANCORAGEM DO INDICE ao n do envelope (Swanepoel) no _ajustar_modelo: trava a
+   base de indice (Cauchy A, Tauc permissiv_fundo) perto do n medido das franjas
+   -> mata a degenerescencia n<->d que dava ordem de franja errada.
+   RESULTADO: TM43 977nm -> 806nm (gab 749), virou Tauc, Egap 3.724 vs 3.742
+   (quase exato), RMS 2.75->2.31%. Sem regressao: S_0_60 1.52%, TM36 3.29->2.79%.
+   Tambem melhorou S_75_90 (2.09->1.42%) — sumiu o n,k estranho no UV.
+3) PENALIZACAO SUAVE DE k (Occam, W_K=3e-4) no objetivo: entre ajustes
+   equivalentes prefere a menor absorcao -> reduz o pico de alpha exagerado na
+   borda (TM44/TM49). Limitacao fisica: onde T~0 o alpha e pouco restringido pela
+   transmitancia (dado nao distingue 1e5 de 1e6); o teto+penalizacao o mantem
+   fisico/limitado, mas cravar exige reflectancia. NAO e bug — e limite do dado.
+4) (ja existiam) Egap SEMPRE de modelo com gap (Tauc) mesmo se Cauchy vence a
+   curva; multi-start em espessura.
+
+Multicamada: alem do teto-k, testei amarrar camadas de mesmo material (TM89):
+piorou de leve o RMS (5.37->5.65) sem ganho -> NAO adotado. TM79/TM89 seguem
+como degenerescencia inerente de 4 camadas (solucao real: fornecer espessuras
+nominais do reator ou ajuste conjunto). Substrato do Isabela (+7%/-0.13) e
+escolha de entrada do usuario, nao bug do motor.
+
+Validacao das copias nativas (logica identica ao host, pois o mount trunca
+arquivos editados) confirmou todos os itens acima sem regressao.
+
+### 2026-07-17 — Re-teste completo v4 (motores corrigidos) end-to-end
+Saida: VersaoRecenteICLPP/teste_final_v4/ (T, n/k, alfa de cada amostra + 9
+paineis + 3 resumos). Todas 28 amostras nos modos respectivos.
+MONO S_* 1.1-2.7% (todas boas). ISABELA vs gabarito agora MUITO consistente:
+espessura +5 a +9% (uniforme, so o vies de substrato) e TODAS tem Egap:
+  TM35 Eg 4.073(gab3.911) | TM36 3.822(3.744) | TM38 4.006(3.871) |
+  TM39 3.516(3.374) | TM42 4.067(4.159) | TM43 3.724(3.742) d806(gab749) |
+  TM44 3.678(3.516) | TM45 4.361(4.186) | TM48 4.235(4.231) | TM49 3.637(3.672)
+  d840(gab784). TM43 e TM49 (antes +30%/+52% e sem Egap) -> agora +7% e Egap
+  quase exato = fixes funcionaram end-to-end.
+MULTI: TM88 1.1 | TM87 2.0 | TM86 2.2 | TM80 2.4 | TM81 2.5 | TM85 3.4 |
+  TM79 4.9 | TM89 5.4 %.
+Analise das imagens (v4): mono T otimas; mono n/k fisicas (S_50_30 k no teto,
+S_75_90 corrigido); mono alfa fisica/limitada. Isabela T franjas ok (TM43/TM49
+sem mais desvio de fase); n ~0.13<gabarito (substrato), TM43/TM49 n monotonico
+ok; alfa acompanha gabarito, so TM36/43/44/49 (Tauc) com pico de borda no teto
+(~1e6 vs ~1e5 do gabarito = limite do dado, T saturado). Multi n/k por camada
+fisicas (k mostra a borda); multi alfa fisica (GaN limpo). Residuais conhecidos:
+pico de borda do Tauc (dado nao restringe), Cauchy/Wemple subestimam NIR de
+TM42/45/48, degenerescencia TM79/TM89, vies de substrato do Isabela.
+
+### 2026-07-17 — v5: solucoes GERAIS (material-agnosticas) p/ os residuais
+Analise de generalidade (o software deve servir a QUALQUER material):
+- REJEITADO piso de C_alarg (assume borda pouco abrupta = hipotese sobre o
+  material). REJEITADO preferir Tauc (quebraria dieletrico transparente real,
+  ex. SiO2, onde Cauchy e o correto e nao ha gap).
+- ACEITO 1) MASCARA DE OPACIDADE (guiada pelo dado): onde T_modelo<2% o filme e
+  opaco e a transmitancia NAO restringe k/alfa -> esses trechos sao plotados
+  PONTILHADOS (extrapolacao). Vale p/ qualquer material. Resolve o pico de borda
+  do alfa (TM44 etc.) e o artefato de UV do Cauchy (S_50_30) de forma honesta:
+  o usuario ve o alfa confiavel (solido) separado da extrapolacao (pontilhado).
+  Implementado na GUI (gui/analisador_novo.py desenhar: _plot_dado_extrap,
+  _topo_robusto, T_THR_OPACO=0.02) E no gerador de graficos do teste.
+- ACEITO 2) ESPESSURA NOMINAL por camada (multi): campo opcional no montador de
+  stack (QInputDialog); se informada, a busca da camada trava em +-30% (motor
+  motor_multicamada usa c['d0'] p/ estreitar faixa). Quebra a degenerescencia de
+  TM79/TM89 e de qualquer empilhamento com muitas camadas. Vale p/ qualquer
+  material.
+IMPORTANTE: essas 2 solucoes sao de EXIBICAO e de ENTRADA opcional — NAO mudam o
+ajuste (fit) das amostras. Por isso os fits do v5 sao identicos ao v4 (uma
+mudanca de fit p/ 'consertar' o pico seria material-especifica, que o usuario
+pediu p/ evitar). Saida v5: VersaoRecenteICLPP/teste_final_v5/ (mesmos fits do
+v4, graficos de n/k/alfa com a mascara de extrapolacao).
+
+### 2026-07-17 — Ressalva "sempre semicondutores" reabilita as 2 opcoes rejeitadas
+O usuario confirmou que os materiais serao SEMPRE semicondutores. Isso torna
+fisicamente aceitaveis as duas opcoes antes rejeitadas (que eram material-
+especificas para o caso geral):
+
+OPCAO 2 (preferir modelo com gap) — ACEITA. Semicondutor SEMPRE tem gap, entao o
+Tauc-Lorentz e o modelo fisico correto QUANDO a borda esta na faixa medida.
+Implementado em ajustar_auto (host+nativo) com salvaguarda: prefere Tauc se
+(a) RMS <=15% do melhor E (b) Egap dentro da janela de energia medida. Se a
+borda esta fora da faixa (gap largo acima do UV medido), mantem o melhor modelo
+(Cauchy/Wemple) — testado: TM48 (Egap~4.3 > Emax~4.0) segue Cauchy corretamente.
+
+OPCAO 1 (piso de C_alarg) — ACEITA (parcial). O piso antigo era 0.05 eV,
+absurdo p/ semicondutor (bordas reais tem alargamento minimo por fonon/desordem/
+exciton, tipicamente >=0.2-0.5 eV). Elevei p/ 0.15 eV (conservador) em
+data/materials.py. Efeito medido: TM44 RMS 2.04->1.97 e Egap 3.678->3.545 (mais
+perto do gab 3.516); custo pequeno em alguns (TM36 2.79->3.12%); S_0_60/S_75_60
+sem regressao. Trade-off: borda um pouco mais larga -> alfa de pico menor (mais
+fisico) com leve aumento de RMS em amostras de borda muito abrupta. 0.15 e o
+meio-termo (0.30 baixa mais o alfa mas custa mais RMS).
+OBS: os fits agora MUDAM (vs v4/v5) -> re-teste (v6) pendente se desejado.
+
+### 2026-07-17 — v6 completo (as 2 opcoes de semicondutor aplicadas)
+Saida: VersaoRecenteICLPP/teste_final_v6/ (T, n/k, alfa + 9 paineis + 3 resumos).
+Mono re-ajustada; multi reaproveitado (nao usa ajuste automatico).
+Efeito principal (piso de C_alarg + preferir-gap): melhora do Egap sem perder
+qualidade. ISABELA Egap (v4 -> v6 vs gabarito):
+  TM44 3.678 -> 3.545 (gab 3.516; difEg +0.162 -> +0.029) <- maior ganho
+  TM42 4.067 -> 4.112 (gab 4.159; -0.047) | TM48 -> 4.307 (gab 4.231; +0.076)
+  demais estaveis: TM36 3.822(+0.078), TM43 3.724(-0.018), TM49 3.637(-0.035),
+  TM39 3.516(+0.142), TM35 4.074(+0.163), TM38 4.000(+0.129), TM45 4.336(+0.150).
+Espessura +5 a +9% (vies de substrato, uniforme). Custo do piso de C: RMS de
+alguns Tauc sobe ~0.2-0.4% (TM36 2.79->3.12, TM43 2.31->2.48) — troca por Egap
+melhor e alfa de pico menor. Mono S_* 1.1-2.4% (sem regressao). Salvaguarda da
+opcao 2 confirmada: TM42/45/48 (borda fora da faixa) seguem Cauchy/Wemple.
+Graficos: alfa solido (confiavel) bate com gabarito; pico pontilhado
+(extrapolacao). Multi identico ao v5 (TM88 1.1 .. TM89 5.4%).
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 

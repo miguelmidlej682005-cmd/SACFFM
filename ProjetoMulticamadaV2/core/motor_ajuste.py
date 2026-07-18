@@ -32,6 +32,15 @@ from data.materials import MODEL_CONFIGS
 MODELO = 'Tauc-Lorentz (Semicondutor)'
 REGIOES = [('borda', 350, 460), ('visivel', 460, 750), ('NIR', 750, 1100)]
 
+# Teto fisico de k: impede alpha/k explodirem no UV (ex.: Cauchy sem gap tem k
+# exponencial). Acima da borda o filme ja e opaco (T~0), entao capar nao afeta o
+# ajuste, so evita valores nao-fisicos chegarem ao usuario.
+K_MAX = 2.5
+# Peso da penalizacao suave de k (Occam): entre ajustes equivalentes, prefere a
+# MENOR absorcao consistente com os dados -> reduz o pico de alpha exagerado na
+# borda (onde T esta saturado e alpha e pouco restringido).
+W_K = 3.0e-4
+
 
 def _indice(lam, p):
     """Índice complexo do material. Modelo em p['_modelo'] (default Tauc-Lorentz).
@@ -48,7 +57,7 @@ def _indice(lam, p):
         # fisico e recupera o ajuste da borda que a cauda so-abaixo-do-gap perdia.
         tail = ku * np.exp(-np.abs(E - p['Egap']) / Eu)
         nk = nk.real + 1j * (nk.imag + tail)
-    return nk
+    return nk.real + 1j * np.clip(nk.imag, 0.0, K_MAX)
 
 
 def _T(lam, p, n_sub, k_sub, delta_d=0.0, n_pontos=9):
@@ -207,6 +216,17 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
         base['k_urbach'] = 0.0; base['E_urbach'] = 0.1
     lo = list(lo) + [0.0] + ([0.0, 0.03] if tem_urbach else [])
     hi = list(hi) + [18.0] + ([0.15, 0.60] if tem_urbach else [])
+    # ANCORA a base de indice no n do envelope (Swanepoel). Impede a
+    # degenerescencia n<->d: o modelo nao pode 'inventar' um n errado para casar
+    # uma espessura de ordem de franja errada (era a causa do d errado em filmes
+    # espessos). So aplica quando ha franjas (n_env confiavel).
+    if pre.get('n_at_fringes'):
+        n_env = float(np.median(list(pre['n_at_fringes'].values())))
+        if 'Cauchy' in model and 'A' in keys:
+            i = keys.index('A'); lo[i], hi[i] = n_env - 0.25, n_env + 0.25
+        if 'Tauc' in model and 'permissiv_fundo' in keys:
+            i = keys.index('permissiv_fundo')
+            lo[i], hi[i] = (n_env - 0.5) ** 2, (n_env + 0.4) ** 2
     nK = len(keys)
 
     def unpack(x):
@@ -225,7 +245,10 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
     def obj(x):
         p, dd = unpack(x)
         T = _T(ld, p, nds, kds, dd, 7)
-        return 1e9 if not np.all(np.isfinite(T)) else float(np.mean((T - td) ** 2))
+        if not np.all(np.isfinite(T)):
+            return 1e9
+        # penalizacao suave de k (Occam) -> evita pico de alpha exagerado
+        return float(np.mean((T - td) ** 2)) + W_K * float(np.mean(_indice(ld, p).imag ** 2))
 
     res = differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=25,
                                  popsize=12, seed=1, polish=False, tol=1e-8)
@@ -288,6 +311,21 @@ def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
         return None
     resultados.sort(key=lambda r: r['erros']['total'])
     melhor = resultados[0]
+
+    # Como as amostras sao SEMPRE semicondutores, o modelo COM gap (Tauc-Lorentz)
+    # e o fisicamente correto QUANDO a borda de absorcao esta dentro da faixa
+    # medida. Preferimos o Tauc se ele ajusta de forma competitiva (<=15% do
+    # melhor RMS) e seu Egap cai dentro da janela de energia medida. Se a borda
+    # esta fora da faixa (gap acima do UV medido), mantemos o melhor modelo
+    # (uma aproximacao transparente, ex.: Cauchy, e adequada la).
+    tauc0 = next((r for r in resultados if 'Tauc' in r['modelo']), None)
+    if tauc0 is not None and melhor is not tauc0:
+        lamt = np.asarray(tauc0['lam'])
+        Emin = 1239.84 / np.max(lamt); Emax = 1239.84 / np.min(lamt)
+        egt = tauc0['params'].get('Egap', 0.0)
+        if (Emin + 0.05) < egt < (Emax - 0.05) and \
+                tauc0['erros']['total'] <= melhor['erros']['total'] * 1.15:
+            melhor = tauc0
 
     # O Egap (bandgap) deve SEMPRE vir de um modelo COM gap (Tauc-Lorentz),
     # mesmo que o Cauchy (transparente, sem gap) venca a curva de T — senao o

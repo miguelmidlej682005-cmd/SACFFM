@@ -24,7 +24,7 @@ MODEL_CONFIGS = {
         ("permissiv_fundo", 4.0,     1.5,    10.0),   # ε∞ típico: 3–6
         ("A",               100.0,   1.0,    500.0),
         ("E0_pico",         5.0,     2.0,    12.0),   # acima do gap
-        ("C_alarg",         1.0,     0.05,   8.0),
+        ("C_alarg",         1.0,     0.15,   8.0),   # piso fisico: bordas de semicondutor tem alargamento minimo (fonon/desordem)
         ("Egap",            3.5,     1.0,    6.5),    # default alto, não 2.0!
         ("fator_plasma",    0.0,     0.0,    3.0),
         ("gama_colis",      0.1,     0.01,   2.0),
