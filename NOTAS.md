@@ -399,6 +399,40 @@ MONO e ISABELA: iguais ao v6 (motor mono inalterado). Mono S_* 1.1-2.7%.
 ISABELA vs gabarito: espessura +5-9% (substrato), Egap em todas dentro de
 ~±0.15 (TM44 +0.03, TM43 -0.02, TM49 -0.03, TM48 +0.08).
 
+### 2026-07-18 — v8: multicamada DESCONHECIDA vs CONHECIDA (espessura do diagrama)
+Rodei cada multicamada de 2 formas. Saida: teste_final_v8/ (inclui v7 + 
+PAINEL_comparacao_desc_vs_conhecida.png + comparacao_desc_vs_conhecida.csv).
+Espessura DESCONHECIDA (ajuste acha) vs CONHECIDA (nominal do diagrama, +-30%):
+  TM79 2.1 vs 4.9 | TM85 1.8 vs 6.7 | TM86 2.0 vs 7.0 | TM80 3.3 vs 3.8 |
+  TM81 3.4 vs 4.2 | TM87 3.7 vs 6.1 | TM89 2.5 vs 9.4 %.
+ACHADO IMPORTANTE: informar a espessura do diagrama PIOROU o fit (nao melhorou),
+principalmente nas amostras com GaN de 1um. Motivo (visivel no painel): o
+PERIODO das franjas do modelo conhecido fica errado — a espessura fisica do
+diagrama (ex. 1um GaN + 800nm Al0.07 = 2um) implica espessura OPTICA ~1.5-1.7x
+MAIOR que a que as franjas mostram (~2.9um optico vs ~4.4um do diagrama). O fit
+conhecido bate no piso -30% (GaN=700 de 1000) tentando afinar e ainda nao chega.
+=> a transmitancia "ve" MENOS material que o nominal do diagrama. Possiveis
+causas p/ o usuario reconciliar: amostra optica e uma companheira mais fina; as
+espessuras do diagrama sao nominais/alvo (nao reais); ou minha leitura das
+espessuras do diagrama esta off.
+TRADE-OFF (o que a comparacao mostra): DESCONHECIDA = melhor RMS (casa as
+franjas) mas espessuras/n por camada DEGENERADOS (ex GaN=28nm, n=1.32);
+CONHECIDA = espessuras fisicas (perto do diagrama) e n por camada mais uniforme
+(~1.8-2.1) porem RMS pior porque a espessura nominal e grande demais.
+NOTA: o campo de espessura nominal (novo na GUI) e util quando o nominal bate com
+a optica; aqui revelou justamente que NAO bate -> diagnostico valioso.
+MONO S_* 1.1-2.7% (inalterado); ISABELA vs gabarito inalterado (Egap ±0.15).
+
+### 2026-07-18 — REVERTIDO o campo de espessura conhecida (a pedido do usuario)
+O teste v8 mostrou que informar a espessura do diagrama so PIOROU (a optica ve
+menos material que o nominal). A pedido do usuario, removida a opcao inteira:
+- gui/analisador_novo.py: removido o campo "esp." (spin_esp), a leitura em
+  adicionar_camada, o toggle e o import QInputDialog; texto de ajuda voltou ao
+  original ("a espessura sai do ajuste").
+- core/motor_multicamada.py: removido o estreitamento de faixa por c['d0'].
+Volta ao comportamento anterior: a espessura de cada camada sempre sai do ajuste.
+(O diagnostico do v8 — optica ~1.5x mais fina que o diagrama — fica no relatorio.)
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 
