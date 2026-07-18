@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
     QPushButton, QGroupBox, QComboBox, QDoubleSpinBox, QRadioButton,
     QButtonGroup, QTextEdit, QFileDialog, QMessageBox, QFrame, QSizePolicy,
     QMenu, QListWidget, QListWidgetItem, QAbstractItemView, QScrollArea,
-    QCheckBox,
+    QCheckBox, QInputDialog,
 )
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
@@ -94,6 +94,30 @@ def n_substrato_medido(T_frac):
 
 
 VISTAS = ['Transmitancia', 'Indice (n, k)', 'Absorcao (alfa)', 'Residuo por regiao']
+
+# Onde o filme e opaco (T_modelo < este limiar), a transmitancia NAO restringe
+# k/alfa (o dado nao distingue alpha=1e5 de 1e6). Esses trechos sao mostrados
+# pontilhados = extrapolacao. Regra geral guiada pelo dado, vale p/ qualquer
+# material — nao presume nada sobre a borda de absorcao.
+T_THR_OPACO = 0.02
+
+
+def _plot_dado_extrap(ax, x, y, unc, cor, rotulo=None, lw=1.3):
+    """Plota solido onde o dado restringe e pontilhado onde e extrapolacao."""
+    import numpy as _np
+    if unc is None:
+        ax.plot(x, y, '-', color=cor, lw=lw, label=rotulo)
+        return
+    yc = _np.where(unc, _np.nan, y)
+    yu = _np.where(unc, y, _np.nan)
+    ax.plot(x, yc, '-', color=cor, lw=lw, label=rotulo)
+    ax.plot(x, yu, ':', color=cor, lw=lw, alpha=0.55)
+
+
+def _topo_robusto(lam, *ys):
+    import numpy as _np
+    m = lam > 280
+    return max((_np.nanmax(y[m]) for y in ys if _np.any(m)), default=1.0) * 1.15
 
 
 class Analisador(QMainWindow):
@@ -387,9 +411,20 @@ class Analisador(QMainWindow):
         if not m:
             return
         faixa = m.get('faixa_nm')
+        # Espessura NOMINAL opcional (0 = deixar o ajuste descobrir). Se informada,
+        # a busca dessa camada e travada em +-30% dela — quebra a degenerescencia
+        # de empilhamentos com muitas camadas. Vale para qualquer material.
+        dn, ok = QInputDialog.getDouble(
+            self, 'Espessura nominal (opcional)',
+            f'{m["nome"]}: espessura nominal em nm\n(0 = deixar o ajuste determinar)',
+            0.0, 0.0, 100000.0, 0)
+        dado = {'material': m, 'faixa': faixa}
         rot = m['nome'] + (f'  ({faixa[0]:.0f}-{faixa[1]:.0f} nm)' if faixa else '')
+        if ok and dn > 0:
+            dado['d0'] = dn
+            rot = m['nome'] + f'  (nominal ~{dn:.0f} nm)'
         it = QListWidgetItem(rot)
-        it.setData(Qt.UserRole, {'material': m, 'faixa': faixa})
+        it.setData(Qt.UserRole, dado)
         self.lista_cam.addItem(it)
 
     def remover_camada(self):
@@ -650,25 +685,38 @@ class Analisador(QMainWindow):
                 ax.plot(r['lam'], r['T_fit'] * 100, 'r-', lw=1.3, label='Ajuste')
             ax.set_ylabel('Transmitancia (%)')
         elif vista == 'Indice (n, k)':
+            unc = (r['T_fit'] < T_THR_OPACO) if (r is not None and 'T_fit' in r) else None
             if r is not None and 'n' in r:
                 ax.plot(r['lam'], r['n'], 'b-', label='n')
                 ax2 = ax.twinx()
-                ax2.plot(r['lam'], r['k'], 'r-', label='k')
-                ax2.set_ylabel('k', color='r')
+                _plot_dado_extrap(ax2, r['lam'], r['k'], unc, 'r', 'k')
+                ax2.set_ylabel('k (: extrapolacao)', color='r')
+                ax2.set_ylim(0, _topo_robusto(r['lam'], r['k']))
                 ax.set_ylabel('n', color='b')
+                ax.set_ylim(0, _topo_robusto(r['lam'], r['n']))
             elif r is not None and 'camadas_nk' in r:
-                for nome, n, k in r['camadas_nk']:
-                    ax.plot(r['lam'], n, label=f'n {nome}')
+                cols = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
+                        '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf']
+                for i, (nome, n, k) in enumerate(r['camadas_nk']):
+                    ax.plot(r['lam'], n, '-', color=cols[i % 10], label=f'n {nome}')
                 ax.set_ylabel('n')
+                ax.set_ylim(0, _topo_robusto(r['lam'], *[n for _, n, _ in r['camadas_nk']]))
             else:
                 ax.set_ylabel('n')
         elif vista == 'Absorcao (alfa)':
+            unc = (r['T_fit'] < T_THR_OPACO) if (r is not None and 'T_fit' in r) else None
             if r is not None and 'alpha' in r:
-                ax.plot(r['lam'], r['alpha'], 'g-')
+                _plot_dado_extrap(ax, r['lam'], r['alpha'], unc, 'g', 'alfa')
+                ax.set_ylim(0, _topo_robusto(r['lam'], r['alpha']))
             elif r is not None and 'camadas_nk' in r:
-                for nome, n, k in r['camadas_nk']:
-                    ax.plot(r['lam'], 4 * np.pi * k / (r['lam'] * 1e-7), label=nome)
-            ax.set_ylabel('alfa (cm^-1)')
+                cols = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
+                        '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf']
+                als = []
+                for i, (nome, n, k) in enumerate(r['camadas_nk']):
+                    a = 4 * np.pi * k / (r['lam'] * 1e-7); als.append(a)
+                    _plot_dado_extrap(ax, r['lam'], a, unc, cols[i % 10], nome)
+                ax.set_ylim(0, _topo_robusto(r['lam'], *als))
+            ax.set_ylabel('alfa (cm^-1)  (: = extrapolacao, T~0)')
         elif vista == 'Residuo por regiao':
             if r is not None and self.data_film is not None:
                 res = (T - r['T_fit'] * 100)
