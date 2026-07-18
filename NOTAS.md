@@ -340,6 +340,25 @@ opcao 2 confirmada: TM42/45/48 (borda fora da faixa) seguem Cauchy/Wemple.
 Graficos: alfa solido (confiavel) bate com gabarito; pico pontilhado
 (extrapolacao). Multi identico ao v5 (TM88 1.1 .. TM89 5.4%).
 
+### 2026-07-17 — Teste focado TM79/TM89 ("ficaram horriveis") + MULTI-SEMENTE
+Diagnostico e ganho geral:
+- TM89 (4 camadas): a semente unica (seed=1) caia num minimo local ruim (5.4%).
+  Com VARIAS sementes acha 3.4% (d=111|304|727|55) e o fit segue as franjas.
+  -> IMPLEMENTADO MULTI-SEMENTE no motor_multicamada (host+nativo): roda a busca
+  global com 5 sementes e mantem a melhor. Ganho GERAL (qualquer material), so
+  otimizacao. Custo: fit multicamada ~5x mais lento (ok, roda em thread na GUI).
+- TM79: com a estrutura ATRIBUIDA (GaN+AlGaN_Al75) trava em ~4.9% em toda
+  semente; com GaN+AlGaN_Al50 cai p/ 3.9%; com 3 camadas GaN+Al75+GaN p/ 3.1%.
+  => a COMPOSICAO/estrutura que atribui ao TM79 esta provavelmente errada (meu
+  mapeamento receita->material era palpite). Alem disso, mesmo na melhor
+  estrutura as franjas do modelo ficam com AMPLITUDE FORTE demais vs o
+  experimental (mais amortecido) -> sinal de rugosidade/nao-uniformidade de
+  espessura que o motor MULTICAMADA nao modela (o de monocamada tem Δd).
+  PENDENTE (geral, se desejado): adicionar espalhamento de espessura Δd
+  (media gaussiana) ao _tmm multicamada p/ amortecer as franjas — vale p/
+  qualquer material. E confirmar a composicao real do TM79 (receita do reator).
+Graficos do teste: VersaoRecenteICLPP/teste_TM79_TM89/.
+
 ### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
 Tres adicoes grandes na interface nova:
 
