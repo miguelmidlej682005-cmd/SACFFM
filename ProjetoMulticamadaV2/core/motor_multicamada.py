@@ -121,19 +121,7 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     n_sub = np.asarray(n_sub, float); k_sub = np.asarray(k_sub, float)
     mats = [c['material'] for c in camadas]
     nL = len(mats)
-    # Se o usuario informa a ESPESSURA NOMINAL da camada (c['d0']), a busca e
-    # estreitada em torno dela (+-30%). E a forma geral de quebrar a
-    # degenerescencia de muitas camadas: informacao extra que o espectro sozinho
-    # nao tem. Vale para qualquer material.
-    faixa = []
-    for c in camadas:
-        f = list(c.get('faixa') or [15.0, 1500.0])
-        if c.get('d0'):
-            dn = float(c['d0'])
-            f = [max(f[0], dn * 0.7), min(f[1], dn * 1.3)]
-            if f[0] >= f[1]:
-                f = [dn * 0.7, dn * 1.3]
-        faixa.append(f)
+    faixa = [c.get('faixa') or [15.0, 1500.0] for c in camadas]
     d0 = [float(c['d0']) if c.get('d0') else float(np.sqrt(f[0] * f[1]))
           for c, f in zip(camadas, faixa)]
     eg_ref = np.array([m['params'].get('Egap', 3.6) for m in mats], float)
