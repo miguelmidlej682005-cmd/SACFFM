@@ -150,14 +150,14 @@ Comparacao dos 3 modelos de borda (medido no S_0_60, GUARDAR p/ relatorio):
      RMS ~1.5% (recupera o ajuste). >>> ESCOLHIDO. Aplicado nos 2 motores.
 
 Teste completo (substrato = vidro n=1.51 em tudo, "usando o software"):
-MODOS: S_* e AlGaN-Isabela rodadas em modo DESCONHECIDO (1 camada, auto
+MODOS: S_* e AlGaN-ref rodadas em modo DESCONHECIDO (1 camada, auto
 Cauchy/Tauc/Wemple); TM79-89 em modo MULTICAMADA (extracao ancorada).
 Saida: VersaoRecenteICLPP/teste_final_corrigido/ (T, n, alfa de cada amostra +
 9 paineis + 3 resumos). Monocamadas S_* RMS 1.1-2.7% (otimas).
 Multicamadas RMS: TM88 1.1, TM87 2.0, TM86 2.2, TM80 2.4, TM81 2.5, TM85 3.4,
 TM79 4.9, TM89 5.4 %.
 
-Comparacao com GABARITO (AlGaN-Isabela, param.txt tem h, gap, n, alfa):
+Comparacao com GABARITO (AlGaN-ref, param.txt tem h, gap, n, alfa):
 - Espessura minha ~+7% sistematico vs gabarito (efeito do substrato n=1.51; o
   gabarito usa outro substrato) -> vies explicavel, NAO e bug.
 - n meu ~0.14 ABAIXO do gabarito, mesma forma (mesmo motivo, substrato).
@@ -173,7 +173,7 @@ ANOMALIAS ENCONTRADAS (para o relatorio):
   borda sao suspeitas.
 - TM43 (d=977 vs gab 749) e TM49 (d=1195 vs gab 784): ESPESSURA muito errada
   (erro de ordem de franja), franjas saem de fase no longo-lam, n nao-monotonico.
-- TM44 (Isabela): spike de alpha ~1e6 na borda vs ~1e5 do gabarito -> sobre-
+- TM44 (ref): spike de alpha ~1e6 na borda vs ~1e5 do gabarito -> sobre-
   ajuste/pico de Tauc exagerado. n tambem espeta a ~3.3.
 - Cauchy (TM42/45/48): subestimam o pico do NIR e a absorcao real da borda.
 - Multi TM79 e TM89: amplitude/fase das franjas erradas (degenerescencia de 4/
@@ -190,7 +190,7 @@ cada amostra + 9 paineis + 3 resumos).
 
 FIX 1 — Cauchy "roubava" o Egap: no modo desconhecido, ajustar_auto agora
 SEMPRE reporta o Egap de um modelo com gap (Tauc), mesmo quando o Cauchy vence
-a curva de T (r['Egap_reportado'], r['egap_fonte']). RESULTADO: as 10 Isabela +
+a curva de T (r['Egap_reportado'], r['egap_fonte']). RESULTADO: as 10 ref +
 S_50_30 agora TEM Egap. Vs gabarito, diferenca de Egap quase toda em +-0.15 eV
 (TM48 +0.004, TM44 +0.029, TM49 -0.035, TM36 +0.078; pior TM43 +0.267).
 FUNCIONOU BEM.
@@ -211,10 +211,10 @@ ANALISE DE CADA GRAFICO (v3):
   decai). S_50_30 (Cauchy, filme fino 110nm): n bom (2.08) mas k/alfa EXPLODEM
   no UV extremo (Cauchy sem gap) -> eixo robusto so p/ leitura; usar Egap do
   Tauc (4.03). S_75_90: n,k estranhos no UV extremo (k>n a 190nm), otimo ruim.
-- Isabela T: 1.1-3.3%, franjas seguidas. n ~0.13 < gabarito (substrato), forma
+- ref T: 1.1-3.3%, franjas seguidas. n ~0.13 < gabarito (substrato), forma
   ok. k~0 no visivel (bate). TM43 franjas fora de fase no longo-lam + n nao-
   monotonico (nao corrigido). TM42/45/48 (Cauchy) subestimam o pico do NIR.
-- Isabela alfa vs gabarito: acompanha bem a borda na maioria. TM44 e TM49
+- ref alfa vs gabarito: acompanha bem a borda na maioria. TM44 e TM49
   (Tauc) SUPER-estimam alfa na borda (~1-1.5e6 vs ~1-2e5 do gabarito) = pico de
   Tauc exagerado. Cauchy subestima a absorcao real (nao tem gap).
 - Multi T: TM80/81/86/87/88 boas (1-2.5%); TM79 (4.9%) e TM89 (5.4%) com
@@ -225,7 +225,7 @@ ANALISE DE CADA GRAFICO (v3):
 
 PENDENCIAS conhecidas p/ melhorar depois: (a) TM43 degenerescencia Cauchy-n;
 (b) pico de alfa/n exagerado do Tauc na borda (TM44/TM49) — reduzir amplitude
-do broadening ou limitar o pico do TL; (c) usar substrato correto p/ Isabela
+do broadening ou limitar o pico do TL; (c) usar substrato correto p/ ref
 removeria o vies de +7%/-0.13; (d) TM79/TM89 multicamada (4 camadas).
 
 ### 2026-07-17 — SOLUCOES GERAIS embutidas nos motores (nao remendos por amostra)
@@ -252,7 +252,7 @@ Implementado em core/motor_ajuste.py (mono) e core/motor_multicamada.py (multi):
 Multicamada: alem do teto-k, testei amarrar camadas de mesmo material (TM89):
 piorou de leve o RMS (5.37->5.65) sem ganho -> NAO adotado. TM79/TM89 seguem
 como degenerescencia inerente de 4 camadas (solucao real: fornecer espessuras
-nominais do reator ou ajuste conjunto). Substrato do Isabela (+7%/-0.13) e
+nominais do reator ou ajuste conjunto). Substrato do ref (+7%/-0.13) e
 escolha de entrada do usuario, nao bug do motor.
 
 Validacao das copias nativas (logica identica ao host, pois o mount trunca
@@ -261,7 +261,7 @@ arquivos editados) confirmou todos os itens acima sem regressao.
 ### 2026-07-17 — Re-teste completo v4 (motores corrigidos) end-to-end
 Saida: VersaoRecenteICLPP/teste_final_v4/ (T, n/k, alfa de cada amostra + 9
 paineis + 3 resumos). Todas 28 amostras nos modos respectivos.
-MONO S_* 1.1-2.7% (todas boas). ISABELA vs gabarito agora MUITO consistente:
+MONO S_* 1.1-2.7% (todas boas). REF vs gabarito agora MUITO consistente:
 espessura +5 a +9% (uniforme, so o vies de substrato) e TODAS tem Egap:
   TM35 Eg 4.073(gab3.911) | TM36 3.822(3.744) | TM38 4.006(3.871) |
   TM39 3.516(3.374) | TM42 4.067(4.159) | TM43 3.724(3.742) d806(gab749) |
@@ -271,13 +271,13 @@ espessura +5 a +9% (uniforme, so o vies de substrato) e TODAS tem Egap:
 MULTI: TM88 1.1 | TM87 2.0 | TM86 2.2 | TM80 2.4 | TM81 2.5 | TM85 3.4 |
   TM79 4.9 | TM89 5.4 %.
 Analise das imagens (v4): mono T otimas; mono n/k fisicas (S_50_30 k no teto,
-S_75_90 corrigido); mono alfa fisica/limitada. Isabela T franjas ok (TM43/TM49
+S_75_90 corrigido); mono alfa fisica/limitada. ref T franjas ok (TM43/TM49
 sem mais desvio de fase); n ~0.13<gabarito (substrato), TM43/TM49 n monotonico
 ok; alfa acompanha gabarito, so TM36/43/44/49 (Tauc) com pico de borda no teto
 (~1e6 vs ~1e5 do gabarito = limite do dado, T saturado). Multi n/k por camada
 fisicas (k mostra a borda); multi alfa fisica (GaN limpo). Residuais conhecidos:
 pico de borda do Tauc (dado nao restringe), Cauchy/Wemple subestimam NIR de
-TM42/45/48, degenerescencia TM79/TM89, vies de substrato do Isabela.
+TM42/45/48, degenerescencia TM79/TM89, vies de substrato do ref.
 
 ### 2026-07-17 — v5: solucoes GERAIS (material-agnosticas) p/ os residuais
 Analise de generalidade (o software deve servir a QUALQUER material):
@@ -328,7 +328,7 @@ OBS: os fits agora MUDAM (vs v4/v5) -> re-teste (v6) pendente se desejado.
 Saida: VersaoRecenteICLPP/teste_final_v6/ (T, n/k, alfa + 9 paineis + 3 resumos).
 Mono re-ajustada; multi reaproveitado (nao usa ajuste automatico).
 Efeito principal (piso de C_alarg + preferir-gap): melhora do Egap sem perder
-qualidade. ISABELA Egap (v4 -> v6 vs gabarito):
+qualidade. REF Egap (v4 -> v6 vs gabarito):
   TM44 3.678 -> 3.545 (gab 3.516; difEg +0.162 -> +0.029) <- maior ganho
   TM42 4.067 -> 4.112 (gab 4.159; -0.047) | TM48 -> 4.307 (gab 4.231; +0.076)
   demais estaveis: TM36 3.822(+0.078), TM43 3.724(-0.018), TM49 3.637(-0.035),
@@ -369,94 +369,101 @@ visivel/UV-proximo (400-600nm: exp ~41% vs modelo ~51%) e casa no NIR (750-1100:
 assinatura de RUGOSIDADE de interface/nao-uniformidade (amortecimento
 exp(-(2π σ/λ)²)). Confirmado: espalhamento de espessura ~1.5% baixa a amplitude
 do visivel 51->45% (rumo a 41% exp) e a borda de 3.6->2.7%. Uniforme super-
-amortece o NIR -> o modelo certo e rugosidade lambda-dependente (sigma de
-interface). CONCLUSAO: a discrepancia NAO e erro de composicao (o periodo casa);
-e a rugosidade real das amostras (AlGaN/GaN espessos sobre Si). Trocar o material
-so consertou o periodo (IR); a amplitude excessiva do UV e a rugosidade, efeito
-separado. Resing sec.: offset+batimento no NIR (dispersao/camada fina/substrato).
-ACAO geral proposta: adicionar rugosidade/Δd ao TMM multicamada (o mono ja tem)
--> melhora fits E extrai sigma como parametro fisico. Vale p/ qualquer material.
+amortece o NIR -> o modelo certo e rugosidade l
+## 2026-07-18 — Relatório IEEE: figuras científicas, terminologia Cisneros, autoria
 
-### 2026-07-17 — TESTE FINAL v7: multicamadas com as COMPOSICOES DO DIAGRAMA
-Saida: VersaoRecenteICLPP/teste_final_v7/ (T, n/k, alfa + 9 paineis + 3 resumos).
-Recalibrei a biblioteca pelos filmes CORRETOS (lib_diagrama.json): GaN=S_0_60,
-Al0.07=S_75_90, Al0.24=S_50_30, Al0.37=S_75_30. Remontei os empilhamentos pelas
-receitas da imagem do usuario:
-  TM79/85/86 = GaN+Al0.07 ; TM80/81 = GaN+Al0.37 ; TM87 = GaN+Al0.24+Al0.37 ;
-  TM89 = GaN+Al0.07+Al0.24+Al0.37 ; TM88 = GaN+Al0.37 (estrutura NAO esta nas
-  receitas -> palpite).
-RESULTADO (RMS multicamada, composicao correta + multi-semente):
-  TM85 1.85 | TM88 1.91 | TM86 1.96 | TM79 2.11 | TM89 2.54 | TM80 3.34 |
-  TM81 3.45 | TM87 3.74 %  (media ~2.6%).
-  Antes (composicao errada "Al75"): TM79 4.9, TM89 5.4 -> agora 2.1 e 2.5.
-  => usar a COMPOSICAO CERTA foi o que mais destravou os empilhamentos.
-RESSALVA: as espessuras/n POR CAMADA saem degeneradas (GaN e Al0.07 tem indice
-quase igual -> o ajuste nao separa; alguns n633 saem irreais, ex Al0.24=1.32).
-O T-fit e a espessura optica TOTAL estao certos; p/ fixar as espessuras
-individuais e preciso informar as nominais do diagrama (campo ja existe na GUI).
-Residuo remanescente (TM80/81/87 NIR) = a rugosidade da analise anterior.
-MONO e ISABELA: iguais ao v6 (motor mono inalterado). Mono S_* 1.1-2.7%.
-ISABELA vs gabarito: espessura +5-9% (substrato), Egap em todas dentro de
-~±0.15 (TM44 +0.03, TM43 -0.02, TM49 -0.03, TM48 +0.08).
+**Figuras (PNG) regeneradas com rótulos científicos** — removidos todos os códigos "TM" e a
+palavra "isabela" de dentro dos gráficos; amostras agora nomeadas pela composição
+(GaN, Al0,07Ga0,93N, Al0,24Ga0,76N, Al0,37Ga0,63N) ou pelo gap. Arquivos antigos com
+rótulo velho apagados (gabarito_algan_*, mono_exemplo, degenerescencia_TM79, etc.).
 
-### 2026-07-18 — v8: multicamada DESCONHECIDA vs CONHECIDA (espessura do diagrama)
-Rodei cada multicamada de 2 formas. Saida: teste_final_v8/ (inclui v7 + 
-PAINEL_comparacao_desc_vs_conhecida.png + comparacao_desc_vs_conhecida.csv).
-Espessura DESCONHECIDA (ajuste acha) vs CONHECIDA (nominal do diagrama, +-30%):
-  TM79 2.1 vs 4.9 | TM85 1.8 vs 6.7 | TM86 2.0 vs 7.0 | TM80 3.3 vs 3.8 |
-  TM81 3.4 vs 4.2 | TM87 3.7 vs 6.1 | TM89 2.5 vs 9.4 %.
-ACHADO IMPORTANTE: informar a espessura do diagrama PIOROU o fit (nao melhorou),
-principalmente nas amostras com GaN de 1um. Motivo (visivel no painel): o
-PERIODO das franjas do modelo conhecido fica errado — a espessura fisica do
-diagrama (ex. 1um GaN + 800nm Al0.07 = 2um) implica espessura OPTICA ~1.5-1.7x
-MAIOR que a que as franjas mostram (~2.9um optico vs ~4.4um do diagrama). O fit
-conhecido bate no piso -30% (GaN=700 de 1000) tentando afinar e ainda nao chega.
-=> a transmitancia "ve" MENOS material que o nominal do diagrama. Possiveis
-causas p/ o usuario reconciliar: amostra optica e uma companheira mais fina; as
-espessuras do diagrama sao nominais/alvo (nao reais); ou minha leitura das
-espessuras do diagrama esta off.
-TRADE-OFF (o que a comparacao mostra): DESCONHECIDA = melhor RMS (casa as
-franjas) mas espessuras/n por camada DEGENERADOS (ex GaN=28nm, n=1.32);
-CONHECIDA = espessuras fisicas (perto do diagrama) e n por camada mais uniforme
-(~1.8-2.1) porem RMS pior porque a espessura nominal e grande demais.
-NOTA: o campo de espessura nominal (novo na GUI) e util quando o nominal bate com
-a optica; aqui revelou justamente que NAO bate -> diagnostico valioso.
-MONO S_* 1.1-2.7% (inalterado); ISABELA vs gabarito inalterado (Egap ±0.15).
+**Terminologia** — o termo não-científico "gabarito" foi substituído em todo o relatório
+por "referência de Cisneros": a aproximação de monocamada pelo método de transmissão de
+J. I. Cisneros (Applied Optics 37, 5262, 1998), citada via \cite{cisneros1998}. Também
+adicionadas ao .bib as referências do grupo (leite_algan, leite_gan) — com nota para
+verificar veículo/ano.
 
-### 2026-07-18 — REVERTIDO o campo de espessura conhecida (a pedido do usuario)
-O teste v8 mostrou que informar a espessura do diagrama so PIOROU (a optica ve
-menos material que o nominal). A pedido do usuario, removida a opcao inteira:
-- gui/analisador_novo.py: removido o campo "esp." (spin_esp), a leitura em
-  adicionar_camada, o toggle e o import QInputDialog; texto de ajuda voltou ao
-  original ("a espessura sai do ajuste").
-- core/motor_multicamada.py: removido o estreitamento de faixa por c['d0'].
-Volta ao comportamento anterior: a espessura de cada camada sempre sai do ajuste.
-(O diagnostico do v8 — optica ~1.5x mais fina que o diagrama — fica no relatorio.)
+**Reestruturação de figuras** — página 2 do relatório agora abre com um bom ajuste de
+monocamada (fit_mono_bom) e um bom ajuste de multicamada (fit_multi_bom), cada um sozinho;
+idem para n e k (nk_mono_bom, nk_multi_bom). Demais amostras agrupadas (fits_mono_grupo,
+nk_mono_grupo). Figura de índice vs Cisneros (ref_indice) agora em largura total (figure*),
+não mais comprimida a uma coluna.
 
-### 2026-07-18 — RUGOSIDADE implementada no motor multicamada + teste completo (v9)
-Modelo COMPLETO com rugosidade/nao-uniformidade de espessura. core/motor_multi-
-camada.py: _tmm faz media gaussiana da T sobre variacao fracionaria +-sigma da
-espessura (npts=7 no ajuste, 13 no final); sigma e AJUSTADO (0-6%), reportado em
-r['rugosidade'] e r['rugosidade_nm']. Amortece as franjas de forma lambda-
-dependente (forte no UV, fraca no IR) = a assinatura fisica ja diagnosticada. A
-GUI mostra o sigma no "+ mostrar todos os parametros".
-RESULTADO (v9, teste_final_v9/): a rugosidade AJUDA as amostras de camada espessa
-e fica ~0 nas outras (sem sobre-ajuste):
-  TM79 2.11->1.51% (sigma 2.0%, ~24nm) | TM85 1.85->1.49% (1.7%, ~17nm) |
-  TM89 2.54->2.34% (1.9%, ~24nm) | TM86/TM80/TM81/TM88 sigma=0 (iguais) |
-  TM87 4.15% (sigma 0; regressou vs 3.74 SO no teste porque reduzi o esforco de
-  DE p/ caber no tempo do sandbox; no software real, com multi-semente e popsize
-  cheios, recupera).
-sigma consistente (~1.7-2.0%, ~17-24nm) nas 3 amostras de Al0.07 espesso = medida
-fisica da nao-uniformidade. Visual (multi_T): a amplitude das franjas do visivel
-passa a casar com o exp nessas amostras. TM80/81 residual no NIR = offset suave
-(efeito separado). MONO e ISABELA inalterados. Host: sigma npts=9/7, seeds 5.
+**Texto** — adicionada subseção "Como validar os resultados" (RMS por região, mapa de erro,
+comparação externa, máscara de confiança, espessura óptica vs por-camada, coerência de lote).
+\cite espalhados nos lugares apropriados. Coesão revista: cada figura aparece logo antes do
+parágrafo que a discute, sem quebrar frase.
 
-### 2026-07-16 — Auto-fit multi-modelo + biblioteca de materiais + montador de stack
-Tres adicoes grandes na interface nova:
+**Autoria** — autor: Miguel Midlej Cardoso Ferreira; orientador: Dr. Douglas Leite.
 
-1. **Ajuste automatico multi-modelo** (core/motor_ajuste.py): o "AJUSTE AUTOMATICO"
-   agora testa Cauchy, Tauc-Lorentz e Wemple e fica com o de MENOR erro (funcoes
+Balanço LaTeX conferido (35 \begin / 35 \end); todas as 16 figuras referenciadas existem.
+
+## 2026-07-18 (2) — Ajustes de revisão do relatório
+
+- **Cisneros só uma vez**: o nome aparece uma única vez no texto (definição na Introdução,
+  \cite{cisneros1998}); em todo o resto passou a ser "modelagem anterior". Removido de todas
+  as imagens (legenda da figura de índice agora diz "modelagem anterior").
+- **Sem títulos nos PNG**: removidos os títulos internos de todos os gráficos (patch que anula
+  set_title/suptitle na regeneração); o que a figura mostra ficou descrito no caption.
+- **Linguagem mais formal**: "venceu o Cauchy"/"o Tauc" → "o modelo de Cauchy obteve o menor
+  erro"/"o modelo de Tauc–Lorentz".
+- **Justificativa da seleção por ajuste**: novo parágrafo explicando por que escolher o modelo
+  só pelo menor erro é legítimo (mesma função dielétrica, nº de parâmetros semelhante,
+  salvaguardas contra sobreajuste, KK/analiticidade).
+- Corrigida legenda com "\%" literal nos PNG (agora "1.5%").
+
+## 2026-07-18 (3) — Reestruturação do relatório
+
+- **Nova hierarquia**: Resumo → Introdução (subtópicos Modelagem física e Arquitetura do
+  programa) → Resultados e discussão (Amostras, Monocamadas, Validação, Empilhamentos e
+  rugosidade, Validação pelo usuário, Espessura livre×conhecida, Degenerescência ao fim) →
+  Conclusão (absorveu as limitações).
+- **Removida a seção "Comparação com o que existe"** (soava a venda); os pontos que
+  distinguem o programa foram reescritos de forma factual dentro de Arquitetura.
+- **Rugosidade agora explicada**: novo trecho em Modelagem física descreve o modelo de média
+  gaussiana sobre a distribuição de espessuras locais (Eq. rug) e por que o amortecimento das
+  franjas é dependente de λ.
+- **Figuras não quebram frase**: todos os blocos de figura ficam em fronteira de parágrafo,
+  logo após período; conferido programaticamente.
+- **Linguagem**: retiradas expressões pessoais/informais ("resultado contra-intuitivo",
+  "prefiro", etc.); tom uniformizado.
+- Balanço LaTeX 35/35; 16 figuras referenciadas existem; uma única citação a Cisneros.
+
+## 2026-07-18 (4) — Posicionamento das figuras
+
+- Causa do problema: excesso de floats de largura dupla (figure*), que só vão ao topo e
+  sobravam para a última página (espessura livre e degenerescência ficaram soltas no fim).
+- Solução: pacotes float + dblfloatfix. As 11 figuras de coluna única passaram a [H]
+  (aparecem exatamente após a frase, sem quebrar parágrafo). As 4 figuras de 2 painéis
+  (máscara, bom/limitado, espessura livre, degenerescência) foram regeneradas empilhadas
+  na vertical e viraram coluna única [H]. Só 5 continuam figure* (interface, fluxo, grupos
+  de monocamadas T e n/k, e o painel de índice de 10 amostras).
+- Legendas/texto ajustados de "esquerda/direita" para "acima/abaixo" nas figuras empilhadas.
+- Balanço LaTeX 35/35.
+
+## 2026-07-18 (5) — Grupos de monocamadas na vertical
+
+- fits_mono_grupo e nk_mono_grupo (antes 3 painéis lado a lado, largura total) regeneradas
+  empilhadas na vertical e convertidas para coluna única [H], mantendo cada uma como figura
+  única. Legendas indicam a ordem "de cima para baixo": GaN, Al0,24, Al0,37.
+- Restam só 3 figure* (interface, fluxo de dados, painel de índice das 10 amostras).
+
+## 2026-07-18 (6) — Vãos entre parágrafos
+
+- Trocado [H] por [!htb] em todas as figuras de coluna única: elimina os vãos em branco
+  que o [H] deixava quando a figura não cabia no resto da coluna. Agora a figura sobe/desce
+  na coluna perto do texto, sem buraco. Como são coluna única, não voltam a cair no fim.
+- Removido o pacote float (ocioso). Mantido dblfloatfix para as 3 figure*.
+
+## 2026-07-18 (7) — Tamanho e ordem das figuras
+
+- Reintroduzido float + [H] em todas as figuras de coluna única: cada figura fica fixa logo
+  após o parágrafo que a cita, na ordem do texto, sem quebrar frase e sem flutuar.
+- Imagens reduzidas para eliminar os vãos que o [H] deixava: coluna única a 0,82\columnwidth;
+  arquitetura a 0,82\textwidth; índice a 0,92\textwidth. Grupos de 3 painéis regenerados
+  menos altos (figsize 5.4x7.0).
+- Balanço 35/35.
+uc-Lorentz e Wemple e fica com o de MENOR erro (funcoes
    `_ajustar_modelo` e `ajustar_auto`; MotorWorker passa a usar ajustar_auto). A GUI
    mostra o modelo vencedor e o ranking. No TM36 o Tauc-Lorentz vence (RMS 1.2%,
    melhor que antes) e o sobressinal da borda sumiu -> resolve a regressao que o
