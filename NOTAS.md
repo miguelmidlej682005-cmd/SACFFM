@@ -463,36 +463,38 @@ Balanço LaTeX conferido (35 \begin / 35 \end); todas as 16 figuras referenciada
   arquitetura a 0,82\textwidth; índice a 0,92\textwidth. Grupos de 3 painéis regenerados
   menos altos (figsize 5.4x7.0).
 - Balanço 35/35.
-uc-Lorentz e Wemple e fica com o de MENOR erro (funcoes
-   `_ajustar_modelo` e `ajustar_auto`; MotorWorker passa a usar ajustar_auto). A GUI
-   mostra o modelo vencedor e o ranking. No TM36 o Tauc-Lorentz vence (RMS 1.2%,
-   melhor que antes) e o sobressinal da borda sumiu -> resolve a regressao que o
-   usuario notou. (Responde tambem "qual modelo o automatico usa": agora testa varios.)
 
-2. **Biblioteca de materiais editavel** (data/biblioteca_materiais.json): lista de
-   materiais (nome, modelo, constantes opticas, faixa de espessura). Seed com
-   GaN + AlGaN (Al0.07/0.24/0.37) — VALORES DE PARTIDA, precisam ser calibrados
-   pelo usuario para bons fits de multicamada.
+## 2026-07-18 (8) — Buraco da pág. 6 e linguagem
 
-3. **Montador de empilhamento** (gui/stack_builder.py + core/motor_multicamada.py):
-   o pesquisador monta o stack escolhendo cada camada apenas por MATERIAL (NAO
-   informa espessura - ele nao sabe de antemao), ARRASTA para reordenar (topo=ar,
-   base=substrato), e ajusta — o software conhece material/numero/ordem e
-   DETERMINA as espessuras (busca na faixa larga do material) + indice fino (+-12%).
-   IMPORTANTE: a qualidade depende da biblioteca estar CALIBRADA para os materiais
-   do usuario; com os valores-exemplo o fit sai grosseiro (~8-10% RMS). Proximo
-   passo natural: calibrar a biblioteca a partir das monocamadas do usuario.
+- Buraco: era a Fig. de grupo (3 monocamadas) alta demais para caber no fim da coluna com [H].
+  Grupos regenerados mais baixos (figsize 5.8x5.8) para caberem.
+- Linguagem formalizada: "sai de"->"é obtido a partir de"; "casa"->"coincide"; "bate"->
+  "concorda"; "mexeu"->"maior efeito"; "rendeu"->"forneceu"; "enxerga"->"registra";
+  "fica preso"->"fica retido"; "chega perto"->"aproxima-se"; "acerta"->"ajusta";
+  "encosta/encoste no limite"->"atinge/atinja o limite"; "frouxo/frouxas"->"mal determinado(as)";
+  "avisa"->"indica"; "sai da transmitância"->"provém da transmitância".
 
-   ATUALIZACAO (mesmo dia): o empilhamento passou a ser um PAINEL FIXO na pagina
-   principal (grupo "3. Camadas" em gui/analisador_novo.py), nao mais um dialogo
-   separado. O botao unico "AJUSTAR" decide: lista vazia -> 1 camada (multi-modelo);
-   com materiais -> empilhamento. O usuario NAO informa espessura (so material +
-   ordem, arrastando). O ajuste fino de indice deixou de ser opcao: o software
-   TESTA com e sem e fica com o de menor erro (ajustar_multicamada_melhor). Painel
-   esquerdo virou rolavel (QScrollArea) para caber. O stack_builder.py (dialogo)
-   ficou obsoleto mas nao foi removido.
-   Erro por regiao, exporta CSV/PNG. Acessivel em Outras ferramentas -> Montar
-   empilhamento. Motor testado headless (roda; qualidade depende da calibracao da
+## 2026-07-18 (9) — Fim dos vãos: figuras no topo da coluna
+
+- Decisão final sobre posicionamento: abandonado o [H] (que causava os vãos brancos quando
+  figuras altas não cabiam no fim da coluna). Todas as figuras de coluna única passaram a [!t]
+  (topo da coluna mais próxima) e as 3 figure* seguem em [t]. Removido o pacote float.
+- Resultado: layout padrão IEEE, sem vãos, figuras no topo (nunca no meio de parágrafo),
+  perto do texto que as cita. dblfloatfix mantém as 3 full-width no lugar.
+
+## 2026-07-18 (10) — Revisão de linguagem (vícios de fala/IA)
+
+- Removidas aberturas curtas tipo IA e conectores falados ao longo de todo o texto:
+  "A razão está na física"->"A origem do fenômeno é física:"; "O ponto físico está na
+  rugosidade"->"O resíduo remanescente tem origem física na rugosidade"; "A separação é
+  diagnóstica"->integrada; "A divisão em duas fases tem motivo"->"decorre da topografia...";
+  "Escolher o modelo... tem justificativa"->"é legítima pelas razões a seguir"; "Convém
+  distinguir/reunir", "Cabe uma observação", "Vê-se ali", "o ponto é que", "de fato",
+  "na prática", "à mão", "é aí que", "fecha o laço", "dá o gap"->"fornece", "quase só"->
+  "quase exclusivamente", "bem piores"->"substancialmente piores", "explodir"->"divergir",
+  "essa sim"->"por outro lado", "O quinto vale para"->"aplica-se aos", etc.
+- Balanço 35/35.
+ headless (roda; qualidade depende da calibracao da
    biblioteca).
 
 Verificacao: todos os arquivos NOVOS compilam (stack_builder, motor_multicamada,
