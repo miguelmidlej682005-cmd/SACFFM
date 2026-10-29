@@ -340,7 +340,9 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
             'egaps_ref': list(eg_ref), 'no_limite': no_limite,
             'extraido': bool(extrair_material),
             'rugosidade': float(sigma), 'rugosidade_nm': float(sigma * sum(ds)),
-            'camadas_nk': camadas_nk, 'lam': lam}
+            'camadas_nk': camadas_nk, 'lam': lam,
+            # materiais usados (dicts da biblioteca): o mapa de erro recalcula T com eles
+            'mats': [dict(m) for m in mats]}
 
 
 def ajustar_multicamada_melhor(lam, T_film, n_sub, k_sub, camadas,
