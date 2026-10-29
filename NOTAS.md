@@ -60,6 +60,31 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-10-29 — Mapa de erro funciona em EMPILHAMENTO e em qualquer modelo + 2 bugs da GUI
+Bug relatado pelo Miguel: com amostra multicamada, depois do ajuste, "Mapa de Erro" respondia
+"Rode o AJUSTE AUTOMATICO primeiro". Causa: `abrir_mapa_erro` so aceitava resultado de
+monocamada com `permissiv_fundo` (Tauc-Lorentz). O resultado do empilhamento nao tem `params`,
+entao era sempre recusado; o mesmo acontecia na monocamada quando o vencedor era Cauchy ou
+Wemple, e no ajuste manual com modelo sem `permissiv_fundo`.
+- `gui/mapa_erro.py`: o dialogo aceita qualquer conjunto de parametros. Recebe opcionalmente
+  `simulador` (funcao T(p)) e `rotulos`. Lista no combo todos os parametros numericos do
+  ajuste; eixos padrao escolhidos pelo nome (espessura x Egap na mono, d1 x d2 no
+  empilhamento); trocar o parametro de um eixo recalcula a faixa; faixa automatica vale para
+  valores negativos (B, C do Cauchy), escala de n, rugosidade e grad_n.
+- `gui/analisador_novo.py`: `abrir_mapa_erro` trata os dois casos. Empilhamento: parametros
+  d1..dN, escala de n, Egap por camada (se extraido) e rugosidade, com T calculado pelo mesmo
+  `_tmm` do motor multicamada. Ajuste manual: guarda `_modelo` nos parametros (antes o mapa
+  calculava Tauc-Lorentz com parametros de Cauchy).
+- `core/motor_multicamada.py`: o resultado guarda `mats` (materiais usados). Resultado antigo
+  sem `mats` cai na busca pelo nome na biblioteca. Nao muda nenhum numero do ajuste.
+- Bug 2: carregar um filme novo com um ajuste antigo na tela dava "Falha ao ler o filme"
+  (na vista Residuo) e desenhava o ajuste velho sobre o dado novo; o mapa usava o ajuste velho.
+  Agora carregar filme limpa o resultado.
+- Bug 3: depois de monocamada -> empilhamento, o campo "Egap Tauc direto" continuava com o
+  valor da monocamada. Agora mostra "-" (o gap por camada fica no campo Egap).
+Teste completo (motor completo, sem orcamento reduzido): 10 mono + 8 empilhamentos iguais a
+rodada R6 (mesmos numeros). Teste de fumaca da GUI (todos os botoes/fluxos) sem excecoes.
+
 ### 2026-10-29 — Codigo comentado, README e licenca MIT
 - Subida da versao atual completa (inclui `core/franjas.py`, `core/substrato.py`, `core/preprocess.py`, `requirements.txt`, `abrir_SACFFM.bat`, a biblioteca antiga da serie 60 W e `main_antigo.py`, que nao estavam no ultimo commit).
 - Todos os modulos, classes e funcoes ganharam docstring em portugues explicando o papel de cada um. Nenhuma linha de logica mudou: o AST de cada arquivo, sem as docstrings, e identico ao original.

@@ -396,6 +396,9 @@ class Analisador(QMainWindow):
             return
         try:
             self.data_film = carregar_csv(path)
+            # o ajuste anterior era de OUTRO espectro: descarta, senao ele seria
+            # desenhado sobre o filme novo (e o residuo/mapa quebravam ou mentiam)
+            self._limpar_resultado()
             self.lbl_film.setText(os.path.basename(path) + f'  ({len(self.data_film)} pts)')
             self.log(f'Filme carregado: {os.path.basename(path)}')
             # arquivo com 3a coluna (ex.: multicamada: E, filme, substrato): usa como substrato
@@ -408,6 +411,14 @@ class Analisador(QMainWindow):
             self.desenhar()
         except Exception as e:
             QMessageBox.critical(self, 'Erro', f'Falha ao ler o filme:\n{e}')
+
+    def _limpar_resultado(self):
+        """Apaga o ajuste anterior e os campos de resultado (ao carregar outro filme)."""
+        self.resultado = None
+        for c in self._campos.values():
+            c.setText('-'); c.setStyleSheet('font-weight:bold;')
+        self.txt_todos.clear()
+        self.btn_bib.setEnabled(False)
 
     def carregar_substrato(self):
         """Le o espectro do substrato nu e marca a opcao 'substrato medido'."""
@@ -538,6 +549,11 @@ class Analisador(QMainWindow):
         self._campos['rmsv'].setText(f"{e['visivel']:.2f}")
         self._campos['rmsn'].setText(f"{e['NIR']:.2f}")
         self._campos['rmst'].setText(f"{e['total']:.2f}")
+        # o Egap Tauc direto e da monocamada; no empilhamento o gap de cada camada
+        # esta no campo Egap (senao ficava o valor do ajuste anterior na tela)
+        self._campos['egaptauc'].setText('-')
+        self._campos['egaptauc'].setStyleSheet('font-weight:bold;')
+        self.btn_bib.setEnabled(False)
         self._preencher_todos()
         est = ' | '.join(f"{m}={d:.0f}nm" for m, d in zip(r['materiais'], r['espessuras']))
         self.log('Empilhamento ajustado: ' + est)
@@ -779,7 +795,8 @@ class Analisador(QMainWindow):
         T_fit = res['T_sim']
         erros = erro_por_regiao(lam, T_fit, self.data_film[:, 1] / 100.0)
         self.resultado = {'lam': lam, 'T_fit': T_fit, 'n': nk.real, 'k': nk.imag,
-                          'alpha': alpha, 'params': ly['params'], 'erros': erros}
+                          'alpha': alpha, 'params': dict(ly['params'], _modelo=ly['model']),
+                          'erros': erros}
         self._mostrar_resultado(self.resultado)
         self.lbl_status.setText('concluido (manual)')
         self._finalizar_thread()
@@ -794,21 +811,70 @@ class Analisador(QMainWindow):
             QMessageBox.critical(self, 'Erro', str(ex))
 
     def abrir_mapa_erro(self):
-        """Abre o Mapa de Erro em torno do ultimo ajuste."""
-        if self.resultado is None or 'permissiv_fundo' not in self.resultado.get('params', {}):
+        """Abre o Mapa de Erro em torno do ultimo ajuste, de monocamada (qualquer
+        modelo) ou de empilhamento (com o simulador de _mapa_empilhamento)."""
+        r = self.resultado
+        if r is None or self.data_film is None:
             QMessageBox.information(self, 'Info',
-                'Rode o AJUSTE AUTOMATICO primeiro. O mapa de erro explora o espaco '
-                'de parametros em torno do ajuste (modelo Tauc-Lorentz).')
+                'Faca um ajuste primeiro (monocamada ou empilhamento). O mapa de erro '
+                'explora o espaco de parametros em torno do ajuste.')
             return
         lam = self.data_film[:, 0]
         T_film = self.data_film[:, 1] / 100.0
         n_sub, k_sub = self._n_sub_para(lam)
-        r = self.resultado
         try:
-            MapaErroDialog(self, lam, T_film, n_sub, k_sub,
-                           r['params'], r.get('delta_d', 0.0)).exec_()
+            if 'espessuras' in r:            # empilhamento (multicamada)
+                params, rotulos, sim = self._mapa_empilhamento(r)
+                dlg = MapaErroDialog(self, lam, T_film, n_sub, k_sub, params,
+                                     simulador=sim, rotulos=rotulos,
+                                     titulo='Mapa de Erro - empilhamento')
+            elif 'espessura' in r.get('params', {}):   # monocamada, qualquer modelo
+                dlg = MapaErroDialog(self, lam, T_film, n_sub, k_sub,
+                                     r['params'], r.get('delta_d', 0.0))
+            else:
+                QMessageBox.information(self, 'Info',
+                    'O ajuste atual nao tem parametros que o mapa de erro consiga usar.')
+                return
+            dlg.exec_()
         except Exception as ex:
             QMessageBox.critical(self, 'Erro', str(ex))
+
+    def _mapa_empilhamento(self, r):
+        """Parametros, rotulos e simulador T(p) do empilhamento ajustado, para o
+        mapa de erro. Usa a mesma fisica do ajuste (_tmm do motor multicamada,
+        com escala de n, Egap por camada e rugosidade)."""
+        from core.motor_multicamada import _tmm
+        mats = r.get('mats')
+        if not mats:   # resultado antigo, sem os materiais: busca pelo nome
+            bib = {m['nome']: m for m in self.biblioteca}
+            faltam = [nm for nm in r['materiais'] if nm not in bib]
+            if faltam:
+                raise ValueError('Materiais do empilhamento nao encontrados na '
+                                 'biblioteca: ' + ', '.join(faltam))
+            mats = [bib[nm] for nm in r['materiais']]
+        nL = len(mats)
+        extraido = bool(r.get('extraido'))
+        params, rotulos = {}, {}
+        for i, nome in enumerate(r['materiais']):
+            params[f'd{i + 1}'] = float(r['espessuras'][i])
+            rotulos[f'd{i + 1}'] = f'd{i + 1} - {nome} (nm)'
+        for i, nome in enumerate(r['materiais']):
+            params[f'n_scale{i + 1}'] = float(r['n_scale'][i])
+            rotulos[f'n_scale{i + 1}'] = f'escala de n{i + 1} - {nome}'
+        if extraido:
+            for i, nome in enumerate(r['materiais']):
+                params[f'Egap_{i + 1}'] = float(r['egaps'][i])
+                rotulos[f'Egap_{i + 1}'] = f'Egap{i + 1} - {nome} (eV)'
+        params['rugosidade'] = float(r.get('rugosidade') or 0.0)
+        rotulos['rugosidade'] = 'rugosidade (fracao de d)'
+
+        def sim(lam, ns, ks, p):
+            """T do empilhamento para o dict de parametros p do mapa (d, n_scale, Egap, rugosidade)."""
+            ds = [p[f'd{i + 1}'] for i in range(nL)]
+            scs = [p[f'n_scale{i + 1}'] for i in range(nL)]
+            egs = ([p[f'Egap_{i + 1}'] for i in range(nL)] if extraido else [None] * nL)
+            return _tmm(lam, mats, ds, scs, egs, ns, ks, max(0.0, p['rugosidade']), npts=7)
+        return params, rotulos, sim
 
     def abrir_ajuda(self):
         """Abre a janela de ajuda."""

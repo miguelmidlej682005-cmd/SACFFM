@@ -43,7 +43,7 @@ class HelpDialog(QDialog):
 
         <h3 style='color: #2980b9;'>Ferramentas de apoio (painel 4)</h3>
         <ul>
-            <li><b>Mapa de Erro:</b> mostra o "vale" de erro para dois parâmetros — ajuda a enxergar mínimos locais.</li>
+            <li><b>Mapa de Erro:</b> mostra o "vale" de erro para dois parâmetros do ajuste atual (monocamada de qualquer modelo ou empilhamento: espessura de cada camada, escala de n, Egap, rugosidade). Ajuda a enxergar mínimos locais e parâmetros correlacionados.</li>
             <li><b>Lab Virtual:</b> brinque com os modelos e sliders para ver como cada parâmetro muda o espectro.</li>
         </ul>
 

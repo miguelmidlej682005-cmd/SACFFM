@@ -15,6 +15,13 @@ Melhorias sobre o mapa antigo:
   - exportar figura (PNG) e dados do grid (CSV).
 
 Recebe do chamador: lam, T_film[0-1], n_sub, k_sub, params (dict do ajuste) e delta_d.
+
+Serve para QUALQUER ajuste: monocamada (qualquer modelo: Tauc-Lorentz, Cauchy,
+Wemple...) e empilhamento (multicamada). Para o empilhamento o chamador passa
+'simulador' (funcao que calcula T a partir do dict de parametros) e 'rotulos'
+(nome legivel de cada parametro: espessura da camada 1, escala de n, Egap...).
+Antes o mapa so aceitava Tauc-Lorentz de monocamada e recusava o resto com a
+mensagem "rode o ajuste automatico primeiro", mesmo com um ajuste ja feito.
 """
 
 import numpy as np
@@ -47,18 +54,38 @@ METRICAS = [('total', 'RMS total'), ('borda', 'RMS borda (350-460)'),
             ('visivel', 'RMS visivel (460-750)'), ('NIR', 'RMS NIR (750-1100)')]
 
 
+def parametros_mapeaveis(params, rotulos=None):
+    """Lista (chave, rotulo) dos parametros numericos do ajuste, na ordem de
+    PARAMS quando conhecidos; chaves internas ('_modelo') ficam de fora."""
+    rotulos = rotulos or {}
+    conhecidos = dict(PARAMS)
+    chaves = [k for k, v in params.items()
+              if not str(k).startswith('_') and not isinstance(v, bool)
+              and isinstance(v, (int, float, np.floating))
+              and np.isfinite(float(v))]
+    ordem = [k for k, _ in PARAMS if k in chaves] + [k for k in chaves if k not in conhecidos]
+    return [(k, rotulos.get(k) or conhecidos.get(k) or k) for k in ordem]
+
+
 def faixa_auto(chave, valor):
     """Faixa (min, max) razoavel em torno do valor ajustado."""
     v = float(valor)
-    if chave == 'Egap':
+    if chave == 'Egap' or chave.startswith('Egap_'):
         return max(0.5, v - 0.5), v + 0.5
     if chave == 'E_urbach':
         return 0.03, max(0.6, v * 1.8)
     if chave == 'k_urbach':
         return 0.0, max(0.15, v * 2.0)
-    lo = max(1e-6, v * 0.5)
-    hi = v * 1.5 if v > 0 else 1.0
-    return lo, hi
+    if chave.startswith('n_scale'):     # escala do indice da camada (empilhamento)
+        return v - 0.08, v + 0.08
+    if chave == 'rugosidade':           # nao-uniformidade fracionaria (empilhamento)
+        return 0.0, max(0.08, v * 2.0)
+    if chave == 'grad_n':
+        return v - 0.3, v + 0.3
+    if v == 0:
+        return -1.0, 1.0
+    # vale para valores negativos tambem (ex.: B e C do Cauchy)
+    return v - 0.5 * abs(v), v + 0.5 * abs(v)
 
 
 class MapaErroWorker(QThread):
@@ -71,11 +98,14 @@ class MapaErroWorker(QThread):
     erro = pyqtSignal(str)
 
     def __init__(self, lam, Texp, nsub, ksub, params, delta_d,
-                 px, py, xr, yr, res, metrica):
+                 px, py, xr, yr, res, metrica, simulador=None):
         """px/py: nomes dos parametros dos eixos; xr/yr: faixas (min, max);
         res: pontos por eixo; metrica: 'total', 'borda', 'visivel' ou 'NIR'.
+        simulador: funcao T(lam, n_sub, k_sub, params) do empilhamento; se None,
+        usa a fisica da monocamada (core.motor_ajuste._T com delta_d).
         """
         super().__init__()
+        self.simulador = simulador
         self.lam, self.Texp = lam, Texp
         self.nsub, self.ksub = nsub, ksub
         self.params, self.delta_d = params, delta_d
@@ -85,7 +115,10 @@ class MapaErroWorker(QThread):
 
     def _rms(self, ld, td, nds, kds, p):
         """RMS (%T) da metrica escolhida para um conjunto de parametros p."""
-        T = calcular_T(ld, p, nds, kds, self.delta_d, 7)
+        if self.simulador is not None:
+            T = self.simulador(ld, nds, kds, p)
+        else:
+            T = calcular_T(ld, p, nds, kds, self.delta_d, 7)
         if not np.all(np.isfinite(T)):
             return np.nan
         return erro_por_regiao(ld, T, td)[self.metrica]
@@ -124,26 +157,38 @@ class MapaErroWorker(QThread):
 
 class MapaErroDialog(QDialog):
     """Janela do Mapa de Erro: escolha dos eixos, faixas, metrica, grafico e exportacao."""
-    def __init__(self, parent, lam, Texp, nsub, ksub, params, delta_d=0.0):
-        """Recebe os dados e o resultado do ajuste (params + delta_d) que serao mapeados."""
+    def __init__(self, parent, lam, Texp, nsub, ksub, params, delta_d=0.0,
+                 simulador=None, rotulos=None, titulo=None):
+        """Recebe os dados e o resultado do ajuste (params + delta_d) que serao mapeados.
+        Para empilhamento: simulador (T a partir dos parametros), rotulos (nome
+        legivel de cada parametro) e titulo da janela."""
         super().__init__(parent)
-        self.setWindowTitle('Mapa de Erro')
+        self.setWindowTitle(titulo or 'Mapa de Erro')
         self.resize(1050, 720)
         self.lam, self.Texp = np.asarray(lam, float), np.asarray(Texp, float)
         self.nsub, self.ksub = np.asarray(nsub, float), np.asarray(ksub, float)
         self.params = dict(params)
         self.delta_d = delta_d
+        self.simulador = simulador
+        self.lista_params = parametros_mapeaveis(self.params, rotulos)
+        self.rotulo = dict(self.lista_params)
+        if len(self.lista_params) < 2:
+            raise ValueError('O ajuste tem menos de dois parametros para mapear.')
         self.dados = None       # (X, Y, Z, corte_x, corte_y)
         self.worker = None
         self._montar()
 
-    def _combo_param(self, idx_default):
-        """Combo com os parametros mapeaveis que existem no ajuste atual."""
+    def _combo_param(self, preferidos, evitar=None):
+        """Combo com os parametros do ajuste; comeca no primeiro de 'preferidos'
+        que existir (senao no primeiro parametro diferente de 'evitar')."""
         c = QComboBox()
-        for k, lbl in PARAMS:
-            if k in self.params:
-                c.addItem(lbl, k)
-        c.setCurrentIndex(min(idx_default, c.count() - 1))
+        for k, lbl in self.lista_params:
+            c.addItem(lbl, k)
+        chaves = [k for k, _ in self.lista_params]
+        alvo = next((k for k in preferidos if k in chaves and k != evitar), None)
+        if alvo is None:
+            alvo = next(k for k in chaves if k != evitar)
+        c.setCurrentIndex(chaves.index(alvo))
         return c
 
     def _montar(self):
@@ -155,7 +200,7 @@ class MapaErroDialog(QDialog):
         gb = QGroupBox('Eixos e faixa')
         g = QGridLayout(gb)
         g.addWidget(QLabel('Eixo X:'), 0, 0)
-        self.cx = self._combo_param(0)   # espessura
+        self.cx = self._combo_param(['espessura', 'd1'])
         g.addWidget(self.cx, 0, 1, 1, 2)
         self.xmin = QDoubleSpinBox(); self.xmax = QDoubleSpinBox()
         for s in (self.xmin, self.xmax):
@@ -164,7 +209,8 @@ class MapaErroDialog(QDialog):
         g.addWidget(self.xmin, 1, 1); g.addWidget(self.xmax, 1, 2)
 
         g.addWidget(QLabel('Eixo Y:'), 2, 0)
-        self.cy = self._combo_param(2)   # Egap
+        self.cy = self._combo_param(['Egap', 'd2', 'permissiv_fundo', 'A'],
+                                    evitar=self.cx.currentData())
         g.addWidget(self.cy, 2, 1, 1, 2)
         self.ymin = QDoubleSpinBox(); self.ymax = QDoubleSpinBox()
         for s in (self.ymin, self.ymax):
@@ -175,6 +221,9 @@ class MapaErroDialog(QDialog):
         self.btn_auto = QPushButton('Faixas automaticas')
         self.btn_auto.clicked.connect(self._auto_faixas)
         g.addWidget(self.btn_auto, 4, 0, 1, 3)
+        # trocar o parametro de um eixo recalcula a faixa daquele eixo
+        self.cx.currentIndexChanged.connect(lambda _: self._auto_faixas('x'))
+        self.cy.currentIndexChanged.connect(lambda _: self._auto_faixas('y'))
         v.addWidget(gb)
 
         gb2 = QGroupBox('Calculo')
@@ -220,13 +269,16 @@ class MapaErroDialog(QDialog):
 
         self._auto_faixas()
 
-    def _auto_faixas(self):
+    def _auto_faixas(self, eixo='xy'):
         """Preenche as faixas dos eixos em torno dos valores ajustados (faixa_auto)."""
-        px = self.cx.currentData(); py = self.cy.currentData()
-        xlo, xhi = faixa_auto(px, self.params[px])
-        ylo, yhi = faixa_auto(py, self.params[py])
-        self.xmin.setValue(xlo); self.xmax.setValue(xhi)
-        self.ymin.setValue(ylo); self.ymax.setValue(yhi)
+        if 'x' in eixo:
+            px = self.cx.currentData()
+            xlo, xhi = faixa_auto(px, self.params[px])
+            self.xmin.setValue(xlo); self.xmax.setValue(xhi)
+        if 'y' in eixo:
+            py = self.cy.currentData()
+            ylo, yhi = faixa_auto(py, self.params[py])
+            self.ymin.setValue(ylo); self.ymax.setValue(yhi)
 
     def gerar(self):
         """Valida os eixos e dispara o MapaErroWorker."""
@@ -240,7 +292,7 @@ class MapaErroDialog(QDialog):
             self.lam, self.Texp, self.nsub, self.ksub, self.params, self.delta_d,
             px, py, (self.xmin.value(), self.xmax.value()),
             (self.ymin.value(), self.ymax.value()),
-            self.spin_res.value(), self.combo_met.currentData())
+            self.spin_res.value(), self.combo_met.currentData(), self.simulador)
         self.worker.progresso.connect(self.prog.setValue)
         self.worker.pronto.connect(self._plotar)
         self.worker.erro.connect(self._erro)
@@ -258,7 +310,7 @@ class MapaErroDialog(QDialog):
         self.dados = dados
         X, Y, Z, (xs, cx), (ys, cy) = dados
         px = self.cx.currentData(); py = self.cy.currentData()
-        lblx = dict(PARAMS)[px]; lbly = dict(PARAMS)[py]
+        lblx = self.rotulo[px]; lbly = self.rotulo[py]
         vx0 = float(self.params[px]); vy0 = float(self.params[py])
 
         self.fig.clear()
@@ -291,7 +343,7 @@ class MapaErroDialog(QDialog):
         self.canvas.draw()
         self.btn_run.setEnabled(True)
         self.lbl_info.setText(
-            f'Ajuste: {lblx.split()[0]}={vx0:.3g}, {lbly.split()[0]}={vy0:.3g}.\n'
+            f'Ajuste: {px}={vx0:.4g}, {py}={vy0:.4g}.\n'
             f'Minimo do grid: {X[i,j]:.3g}, {Y[i,j]:.3g} (RMS={Zsafe[i,j]:.2f}%).\n'
             f'Se a estrela nao esta no minimo, o ajuste pode estar num minimo local. '
             f'Vale diagonal = parametros correlacionados; vale largo = mal determinado.')
