@@ -62,12 +62,19 @@ def faixa_auto(chave, valor):
 
 
 class MapaErroWorker(QThread):
+    """Thread que calcula o mapa de erro 2D e os dois cortes 1D.
+
+    Sinais: progresso (0-100 %), pronto ((X, Y, Z, corte_x, corte_y)) e erro (texto).
+    """
     progresso = pyqtSignal(int)
     pronto = pyqtSignal(object)   # (X, Y, Z, corte_x, corte_y)
     erro = pyqtSignal(str)
 
     def __init__(self, lam, Texp, nsub, ksub, params, delta_d,
                  px, py, xr, yr, res, metrica):
+        """px/py: nomes dos parametros dos eixos; xr/yr: faixas (min, max);
+        res: pontos por eixo; metrica: 'total', 'borda', 'visivel' ou 'NIR'.
+        """
         super().__init__()
         self.lam, self.Texp = lam, Texp
         self.nsub, self.ksub = nsub, ksub
@@ -77,12 +84,16 @@ class MapaErroWorker(QThread):
         self.res, self.metrica = res, metrica
 
     def _rms(self, ld, td, nds, kds, p):
+        """RMS (%T) da metrica escolhida para um conjunto de parametros p."""
         T = calcular_T(ld, p, nds, kds, self.delta_d, 7)
         if not np.all(np.isfinite(T)):
             return np.nan
         return erro_por_regiao(ld, T, td)[self.metrica]
 
     def run(self):
+        """Varre o grid res x res (grade espectral reduzida a ~150 pontos), depois
+        calcula os cortes 1D pelo ponto ajustado e emite pronto.
+        """
         try:
             step = max(1, len(self.lam) // 150)
             ld = self.lam[::step]; td = self.Texp[::step]
@@ -112,7 +123,9 @@ class MapaErroWorker(QThread):
 
 
 class MapaErroDialog(QDialog):
+    """Janela do Mapa de Erro: escolha dos eixos, faixas, metrica, grafico e exportacao."""
     def __init__(self, parent, lam, Texp, nsub, ksub, params, delta_d=0.0):
+        """Recebe os dados e o resultado do ajuste (params + delta_d) que serao mapeados."""
         super().__init__(parent)
         self.setWindowTitle('Mapa de Erro')
         self.resize(1050, 720)
@@ -125,6 +138,7 @@ class MapaErroDialog(QDialog):
         self._montar()
 
     def _combo_param(self, idx_default):
+        """Combo com os parametros mapeaveis que existem no ajuste atual."""
         c = QComboBox()
         for k, lbl in PARAMS:
             if k in self.params:
@@ -133,6 +147,7 @@ class MapaErroDialog(QDialog):
         return c
 
     def _montar(self):
+        """Monta o painel de controles (eixos, calculo, exportar) e a area do grafico."""
         lay = QHBoxLayout(self)
         painel = QWidget(); painel.setFixedWidth(300)
         v = QVBoxLayout(painel)
@@ -206,6 +221,7 @@ class MapaErroDialog(QDialog):
         self._auto_faixas()
 
     def _auto_faixas(self):
+        """Preenche as faixas dos eixos em torno dos valores ajustados (faixa_auto)."""
         px = self.cx.currentData(); py = self.cy.currentData()
         xlo, xhi = faixa_auto(px, self.params[px])
         ylo, yhi = faixa_auto(py, self.params[py])
@@ -213,6 +229,7 @@ class MapaErroDialog(QDialog):
         self.ymin.setValue(ylo); self.ymax.setValue(yhi)
 
     def gerar(self):
+        """Valida os eixos e dispara o MapaErroWorker."""
         px = self.cx.currentData(); py = self.cy.currentData()
         if px == py:
             QMessageBox.information(self, 'Info', 'Escolha dois parametros diferentes.')
@@ -230,10 +247,14 @@ class MapaErroDialog(QDialog):
         self.worker.start()
 
     def _erro(self, msg):
+        """Reabilita o botao e mostra o erro do worker."""
         self.btn_run.setEnabled(True)
         QMessageBox.critical(self, 'Erro', msg)
 
     def _plotar(self, dados):
+        """Desenha o mapa 2D (com minimo do grid e ponto ajustado), os cortes 1D
+        nas laterais e um texto que ajuda a interpretar o resultado.
+        """
         self.dados = dados
         X, Y, Z, (xs, cx), (ys, cy) = dados
         px = self.cx.currentData(); py = self.cy.currentData()
@@ -276,6 +297,7 @@ class MapaErroDialog(QDialog):
             f'Vale diagonal = parametros correlacionados; vale largo = mal determinado.')
 
     def export_png(self):
+        """Salva a figura atual em PNG (150 dpi)."""
         if self.dados is None:
             return
         path, _ = QFileDialog.getSaveFileName(self, 'Salvar figura', 'mapa_erro.png', 'PNG (*.png)')
@@ -283,6 +305,7 @@ class MapaErroDialog(QDialog):
             self.fig.savefig(path, dpi=150, bbox_inches='tight')
 
     def export_csv(self):
+        """Salva o grid como tabela de tres colunas: X, Y, RMS."""
         if self.dados is None:
             return
         path, _ = QFileDialog.getSaveFileName(self, 'Salvar grid', 'mapa_erro.csv', 'CSV (*.csv)')

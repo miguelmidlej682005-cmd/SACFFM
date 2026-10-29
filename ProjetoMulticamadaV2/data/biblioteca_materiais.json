@@ -1,29 +1,234 @@
 {
-  "_ajuda": "Biblioteca de materiais para o montador de empilhamento. CALIBRADA a partir das monocamadas de referencia (GaN=S_0_60, AlGaN_Al50=S_50_60, AlGaN_Al75=S_75_60, AlGaN_Al100=S_100_60, todas de 60min). EDITAVEL: ajuste/adicione materiais. Cada material tem nome, modelo, params (constantes opticas), espessura_nm (chute) e faixa_nm [min,max] para o ajuste. Recalibre quando tiver novas monocamadas de referencia.",
-  "materiais": [
-    {
-      "nome": "GaN",
-      "modelo": "Tauc-Lorentz (Semicondutor)",
-      "params": {"permissiv_fundo": 4.4922, "A": 411.7251, "E0_pico": 3.7897, "C_alarg": 0.1747, "Egap": 3.503, "fator_plasma": 0.5083, "gama_colis": 0.6907, "k_urbach": 0.15, "E_urbach": 0.2781},
-      "espessura_nm": 262, "faixa_nm": [20, 2000]
-    },
-    {
-      "nome": "AlGaN_Al50",
-      "modelo": "Tauc-Lorentz (Semicondutor)",
-      "params": {"permissiv_fundo": 3.8192, "A": 416.4095, "E0_pico": 4.0556, "C_alarg": 0.5789, "Egap": 3.78, "fator_plasma": 0.4521, "gama_colis": 0.4729, "k_urbach": 0.1355, "E_urbach": 0.2095},
-      "espessura_nm": 346, "faixa_nm": [20, 2000]
-    },
-    {
-      "nome": "AlGaN_Al75",
-      "modelo": "Tauc-Lorentz (Semicondutor)",
-      "params": {"permissiv_fundo": 3.887, "A": 499.9957, "E0_pico": 4.0352, "C_alarg": 0.6121, "Egap": 3.887, "fator_plasma": 0.5704, "gama_colis": 0.2803, "k_urbach": 0.1155, "E_urbach": 0.2089},
-      "espessura_nm": 383, "faixa_nm": [20, 2000]
-    },
-    {
-      "nome": "AlGaN_Al100",
-      "modelo": "Tauc-Lorentz (Semicondutor)",
-      "params": {"permissiv_fundo": 3.8416, "A": 496.4663, "E0_pico": 4.1552, "C_alarg": 0.5472, "Egap": 3.9558, "fator_plasma": 0.5849, "gama_colis": 0.2406, "k_urbach": 0.15, "E_urbach": 0.1954},
-      "espessura_nm": 391, "faixa_nm": [20, 2000]
-    }
-  ]
+ "_ajuda": [
+  "Biblioteca de materiais para o montador de empilhamento. Calibrada (05/10/2026) com o motor corrigido (substrato absorvente, sem Drude, Kramers-Kronig analitico no Tauc-Lorentz, modelo de gap direto com borda alargada para cristais, gradiente de indice opcional) a partir das 10 monocamadas de referencia de Horta et al. (2023). Nome = composicao EDS + rotulo S_<potencia Al>_<potencia Ga> (W). Os parametros guardados sao os do ajuste HOMOGENEO (sem gradiente), coerente com o motor multicamada. Ligas com gap acima do corte do vidro (~3,9 eV) tem o gap nao determinado nesse substrato. A biblioteca antiga (serie Ga 60 W) ficou em biblioteca_materiais_ANTIGA_serie60W.json."
+ ],
+ "materiais": [
+  {
+   "nome": "GaN (S_0_60)",
+   "modelo": "Tauc-Lorentz (Semicondutor)",
+   "params": {
+    "permissiv_fundo": 2.4145052588664897,
+    "A": 319.9655993833794,
+    "E0_pico": 3.383992356819605,
+    "C_alarg": 4.791281392577463,
+    "Egap": 3.0839923568195733,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.04974374863944893,
+    "E_urbach": 0.20761460525119704
+   },
+   "espessura_nm": 254,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_0_60",
+   "x_EDS": 0.0,
+   "rms_calibracao": 0.46
+  },
+  {
+   "nome": "Al0.04Ga0.96N (S_50_90)",
+   "modelo": "Tauc-Lorentz (Semicondutor)",
+   "params": {
+    "permissiv_fundo": 2.8914726145914305,
+    "A": 122.37796301233898,
+    "E0_pico": 4.439557679591108,
+    "C_alarg": 2.2391774401394446,
+    "Egap": 3.2366931293219356,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.034113867026275835,
+    "E_urbach": 0.2184292317687323
+   },
+   "espessura_nm": 663,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_50_90",
+   "x_EDS": 0.04,
+   "rms_calibracao": 1.14
+  },
+  {
+   "nome": "Al0.07Ga0.93N (S_75_90)",
+   "modelo": "Tauc-Lorentz (Semicondutor)",
+   "params": {
+    "permissiv_fundo": 3.8556806525432545,
+    "A": 177.00631147438494,
+    "E0_pico": 3.6535925293686176,
+    "C_alarg": 5.23878458859397,
+    "Egap": 3.353592529073018,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.037601354184281524,
+    "E_urbach": 0.27147034093922784
+   },
+   "espessura_nm": 797,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_75_90",
+   "x_EDS": 0.07,
+   "rms_calibracao": 1.14
+  },
+  {
+   "nome": "Al0.08Ga0.92N (S_50_60)",
+   "modelo": "Tauc-Lorentz (Semicondutor)",
+   "params": {
+    "permissiv_fundo": 2.9574783588962426,
+    "A": 194.11420970260897,
+    "E0_pico": 4.292658160142413,
+    "C_alarg": 1.8292934405874541,
+    "Egap": 3.5284395952169745,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.06767576474286703,
+    "E_urbach": 0.19366920193882664
+   },
+   "espessura_nm": 344,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_50_60",
+   "x_EDS": 0.08,
+   "rms_calibracao": 0.94
+  },
+  {
+   "nome": "Al0.08Ga0.92N (S_100_90)",
+   "modelo": "Tauc-Lorentz (Semicondutor)",
+   "params": {
+    "permissiv_fundo": 2.0278406841826064,
+    "A": 145.43893024000798,
+    "E0_pico": 5.021648646664295,
+    "C_alarg": 3.1562755838494096,
+    "Egap": 3.420957864974574,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.035078483999194394,
+    "E_urbach": 0.26090190996339657
+   },
+   "espessura_nm": 771,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_100_90",
+   "x_EDS": 0.08,
+   "rms_calibracao": 1.37
+  },
+  {
+   "nome": "Al0.12Ga0.88N (S_75_60)",
+   "modelo": "Tauc-Lorentz direto (Cristalino)",
+   "params": {
+    "permissiv_fundo": 2.6377134472536983,
+    "A": 110.00944791421202,
+    "E0_pico": 7.293980086242458,
+    "C_alarg": 5.761362280852644,
+    "Egap": 4.1834458784978175,
+    "Gamma_borda": 0.11267607797212797
+   },
+   "espessura_nm": 376,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_75_60",
+   "x_EDS": 0.12,
+   "rms_calibracao": 0.82
+  },
+  {
+   "nome": "Al0.14Ga0.86N (S_100_60)",
+   "modelo": "Tauc-Lorentz (Semicondutor)",
+   "params": {
+    "permissiv_fundo": 1.0000000020429984,
+    "A": 229.3171329573526,
+    "E0_pico": 6.097047929751474,
+    "C_alarg": 7.78543998674616,
+    "Egap": 3.5647990474871785,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.02859714261595742,
+    "E_urbach": 0.21866306215582693
+   },
+   "espessura_nm": 389,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_100_60",
+   "x_EDS": 0.14,
+   "rms_calibracao": 0.9
+  },
+  {
+   "nome": "Al0.25Ga0.75N (S_50_30)",
+   "modelo": "Tauc-Lorentz (Semicondutor)",
+   "params": {
+    "permissiv_fundo": 3.6164681903020237,
+    "A": 64.22875023900114,
+    "E0_pico": 5.096990197402295,
+    "C_alarg": 1.022296154228341,
+    "Egap": 3.42600000899625,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.015721841949046918,
+    "E_urbach": 0.16164475175161874
+   },
+   "espessura_nm": 113,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_50_30",
+   "x_EDS": 0.25,
+   "rms_calibracao": 0.55
+  },
+  {
+   "nome": "Al0.37Ga0.63N (S_75_30)",
+   "modelo": "Tauc-Lorentz (Semicondutor)",
+   "params": {
+    "permissiv_fundo": 1.7931177237123108,
+    "A": 76.09632528130655,
+    "E0_pico": 7.433911362089489,
+    "C_alarg": 0.5067610612361543,
+    "Egap": 3.4260000000000006,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.014777659422626502,
+    "E_urbach": 0.13754310929156482
+   },
+   "espessura_nm": 164,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_75_30",
+   "x_EDS": 0.37,
+   "rms_calibracao": 0.56
+  },
+  {
+   "nome": "Al0.45Ga0.55N (S_100_30)",
+   "modelo": "Tauc-Lorentz (Semicondutor)",
+   "params": {
+    "permissiv_fundo": 1.000000000000012,
+    "A": 97.7782852887388,
+    "E0_pico": 7.8310627561396915,
+    "C_alarg": 0.7322404479113471,
+    "Egap": 3.5875801675971406,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.01256750712108255,
+    "E_urbach": 0.10105624973619314
+   },
+   "espessura_nm": 198,
+   "faixa_nm": [
+    20,
+    2000
+   ],
+   "fonte": "S_100_30",
+   "x_EDS": 0.45,
+   "rms_calibracao": 0.55
+  }
+ ]
 }

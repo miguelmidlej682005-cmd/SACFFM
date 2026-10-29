@@ -1,3 +1,9 @@
+"""layer_editor.py - Editor de camada: escolhe o modelo/material e edita os parametros.
+
+Para cada parametro o usuario define valor inicial, minimo, maximo e se ele fica
+travado (fora da otimizacao). Quando ha pre-analise de Swanepoel, os valores
+estimados (espessura, Egap) podem ser usados como ponto de partida.
+"""
 from PyQt5.QtWidgets import (
     QDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QGroupBox, QGridLayout, QComboBox, QMessageBox, QCheckBox
@@ -7,7 +13,11 @@ from data.materials import MODEL_CONFIGS, MATERIAL_DB
 
 
 class LayerEditorDialog(QDialog):
+    """Dialogo de edicao de uma camada (modelo, parametros, limites e travas)."""
     def __init__(self, parent=None, layer_data=None, pre_analysis=None):
+        """layer_data: camada existente a editar (ou None para nova);
+        pre_analysis: dict da pre-analise de Swanepoel, se houver.
+        """
         super().__init__(parent)
         self.setWindowTitle("Editor de Camada")
         self.resize(620, 500)
@@ -19,6 +29,9 @@ class LayerEditorDialog(QDialog):
 
     # ------------------------------------------------------------------
     def init_ui(self):
+        """Monta o seletor de modelo/material, o grid de parametros e os botoes.
+        Se layer_data foi dado, carrega os valores atuais dessa camada.
+        """
         layout = QVBoxLayout(self)
 
         # ── Seletor de modelo ──────────────────────────────────────────
@@ -99,6 +112,9 @@ class LayerEditorDialog(QDialog):
 
     # ------------------------------------------------------------------
     def on_model_change(self):
+        """Ao trocar o item do combo, monta a configuracao de parametros: material
+        da MATERIAL_DB (valores dele sobre os limites do modelo) ou modelo generico.
+        """
         data_key = self.combo_model.currentData()
         if data_key == "HEADER":
             return
@@ -215,17 +231,20 @@ class LayerEditorDialog(QDialog):
     # ------------------------------------------------------------------
     @staticmethod
     def _on_lock_changed(state, l_val, l_min, l_max):
+        """Deixa os campos de um parametro cinza e somente leitura quando travado."""
         locked = bool(state)
         for w in (l_val, l_min, l_max):
             w.setStyleSheet("color: #888; background: #f0f0f0;" if locked else "")
             w.setReadOnly(locked)
 
     def _set_all_locks(self, locked: bool):
+        """Trava ou destrava todos os parametros de uma vez."""
         for key, (l_val, l_min, l_max, l_lock) in self.inputs.items():
             l_lock.setChecked(locked)
 
     # ------------------------------------------------------------------
     def validate_and_accept(self):
+        """Confere se todos os campos sao numeros (aceita virgula) e fecha com OK."""
         try:
             for key, (l_val, l_min, l_max, _) in self.inputs.items():
                 float(l_val.text().replace(',', '.'))

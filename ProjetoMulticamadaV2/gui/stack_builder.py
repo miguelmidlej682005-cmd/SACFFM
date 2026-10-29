@@ -28,7 +28,9 @@ from core.motor_multicamada import carregar_biblioteca, MulticamadaWorker
 
 
 class MontadorStack(QDialog):
+    """Dialogo do montador de empilhamento (ainda acessivel em 'Outras ferramentas')."""
     def __init__(self, parent, lam, T_film, n_sub, k_sub):
+        """Recebe o espectro do filme e o substrato (n, k) ja na mesma grade de lambda."""
         super().__init__(parent)
         self.setWindowTitle('Montar empilhamento (multicamada)')
         self.resize(1080, 700)
@@ -47,6 +49,7 @@ class MontadorStack(QDialog):
         self._montar()
 
     def _montar(self):
+        """Monta a lista de camadas (reordenavel por arrastar), os controles e o grafico."""
         lay = QHBoxLayout(self)
         painel = QWidget(); painel.setFixedWidth(360)
         v = QVBoxLayout(painel)
@@ -117,6 +120,7 @@ class MontadorStack(QDialog):
         self._desenhar()
 
     def adicionar(self):
+        """Adiciona ao fim da lista o material escolhido no combo."""
         m = self.combo_mat.currentData()
         if not m:
             return
@@ -127,16 +131,19 @@ class MontadorStack(QDialog):
         self.lista.addItem(it)
 
     def remover(self):
+        """Remove da lista as camadas selecionadas."""
         for it in self.lista.selectedItems():
             self.lista.takeItem(self.lista.row(it))
 
     def _camadas(self):
+        """Camadas na ordem atual da lista (topo -> substrato)."""
         cam = []
         for i in range(self.lista.count()):
             cam.append(self.lista.item(i).data(Qt.UserRole))
         return cam
 
     def ajustar(self):
+        """Roda o MulticamadaWorker numa QThread com as camadas da lista."""
         cam = self._camadas()
         if not cam:
             QMessageBox.information(self, 'Info', 'Adicione pelo menos uma camada.')
@@ -156,6 +163,7 @@ class MontadorStack(QDialog):
         self.thread.start()
 
     def _ok(self, r):
+        """Recebe o resultado, mostra espessuras e RMS por regiao e redesenha."""
         self.resultado = r
         self.prog.setValue(100)
         e = r['erros']
@@ -167,15 +175,18 @@ class MontadorStack(QDialog):
         self._desenhar()
 
     def _erro(self, msg):
+        """Encerra a thread e mostra o erro."""
         self._finalizar()
         QMessageBox.critical(self, 'Erro', msg)
 
     def _finalizar(self):
+        """Encerra a thread do ajuste e reabilita o botao."""
         if self.thread is not None:
             self.thread.quit(); self.thread.wait()
         self.btn_fit.setEnabled(True)
 
     def _desenhar(self):
+        """Plota o espectro experimental e, se houver, o ajuste."""
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         ax.plot(self.lam, self.T_film * 100, 'k.', ms=2, label='Experimental')
@@ -189,6 +200,7 @@ class MontadorStack(QDialog):
         self.canvas.draw()
 
     def export_csv(self):
+        """Salva lambda, T experimental e T ajustada (%) em CSV."""
         if self.resultado is None:
             return
         path, _ = QFileDialog.getSaveFileName(self, 'Salvar dados', 'stack_ajuste.csv', 'CSV (*.csv)')
@@ -200,6 +212,7 @@ class MontadorStack(QDialog):
                    header='lambda_nm,T_exp_%,T_ajuste_%', comments='')
 
     def export_png(self):
+        """Salva a figura em PNG (150 dpi)."""
         path, _ = QFileDialog.getSaveFileName(self, 'Salvar figura', 'stack_ajuste.png', 'PNG (*.png)')
         if path:
             self.fig.savefig(path, dpi=150, bbox_inches='tight')

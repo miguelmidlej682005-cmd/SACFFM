@@ -83,6 +83,12 @@ def carregar(path):
 
 
 def ajustar(film_csv, sub_csv, gabarito_csv=None, saida='comparacao_experimental.png'):
+    """Ajusta um filme com o modelo experimental (rugosidade EMA + delta_d + Urbach).
+
+    film_csv / sub_csv: espectros do filme e do substrato nu; gabarito_csv opcional
+    para comparar. Salva um PNG em saida e retorna um dict com espessura, Egap,
+    n(633), rugosidade, delta_d e MSE.
+    """
     film = carregar(film_csv)
     sub = carregar(sub_csv)
     lam = film[:, 0]
@@ -129,6 +135,7 @@ def ajustar(film_csv, sub_csv, gabarito_csv=None, saida='comparacao_experimental
     hi = np.array([(n_est + 0.50) ** 2,         150, ee + 6.0, 6.0, ee + 0.20, 1.0, d_hi, 40.0, 18.0, 0.15, 0.60])
 
     def unpack(x):
+        """Vetor x -> (params, rugosidade, delta_d). Ordem igual a lo/hi acima."""
         p = dict(base)
         for i, k in enumerate(keys):
             p[k] = x[i]
@@ -142,6 +149,7 @@ def ajustar(film_csv, sub_csv, gabarito_csv=None, saida='comparacao_experimental
     ld, td, nds, kds = lam[::st], T_film[::st], n_sub[::st], k_sub[::st]
 
     def obj(x):
+        """MSE na grade reduzida (busca global)."""
         p, rug, dd = unpack(x)
         T = transmissao_rugosa(ld, MODEL, p, nds, kds, rugosidade=rug, delta_d=dd)
         return 1e9 if not np.all(np.isfinite(T)) else float(np.mean((T - td) ** 2))
@@ -152,6 +160,7 @@ def ajustar(film_csv, sub_csv, gabarito_csv=None, saida='comparacao_experimental
 
     # refino local em resolução completa
     def resid(x):
+        """Residuos na resolucao completa (refino local)."""
         p, rug, dd = unpack(x)
         T = transmissao_rugosa(lam, MODEL, p, n_sub, k_sub, rugosidade=rug, delta_d=dd)
         r = T - T_film

@@ -143,6 +143,10 @@ def estimate_thickness(p_lam, v_lam, n_lam, n_val):
     d_all = []
 
     def _pair_d(lam_arr):
+        """Espessura de Swanepoel para cada par de extremos vizinhos do mesmo tipo:
+        d = lam1*lam2 / (2*(n1*lam2 - n2*lam1)). Pares com denominador pequeno
+        (mal condicionados) sao descartados; os resultados vao para d_all.
+        """
         for i in range(len(lam_arr) - 1):
             l1, l2 = lam_arr[i], lam_arr[i+1]
             n1, n2 = n_func(l1), n_func(l2)

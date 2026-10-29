@@ -1,3 +1,11 @@
+"""main_window.py - Janela principal da interface ANTIGA (python main_antigo.py).
+
+Otimizador generico: o usuario monta as camadas no editor, escolhe a estrategia
+(livre, Fase 1 com foco no IR para ancorar a espessura, Fase 2 com foco no UV
+para o bandgap, ou pesos personalizados) e roda o ajuste. Tambem ha um botao de
+otimizacao automatica em duas fases. Mantida para consulta e comparacao; a
+interface atual e gui/analisador_novo.py.
+"""
 import numpy as np
 import datetime
 import traceback
@@ -43,7 +51,9 @@ PHASE_DESCRIPTIONS = {
 
 
 class AnalisadorMulticamada(QMainWindow):
+    """Janela principal da interface antiga (ajuste generico com pesos espectrais)."""
     def __init__(self):
+        """Inicializa o estado (dados, substrato, camadas, worker) e monta a interface."""
         super().__init__()
         self.setWindowTitle("Analisador Multicamadas Pro v2.0 (Pesos Espectrais)")
         self.setGeometry(100, 100, 1380, 900)
@@ -65,6 +75,7 @@ class AnalisadorMulticamada(QMainWindow):
 
     # ──────────────────────────────────────────────────────────────────
     def init_ui(self):
+        """Monta o painel de controles a esquerda e as abas de graficos a direita."""
         main_widget = QWidget()
         self.setCentralWidget(main_widget)
         main_layout = QHBoxLayout(main_widget)
@@ -97,6 +108,7 @@ class AnalisadorMulticamada(QMainWindow):
     # Builders de sub-painéis
     # ──────────────────────────────────────────────────────────────────
     def _build_gb_files(self):
+        """Grupo 'Arquivos': botoes para carregar filme e substrato."""
         gb = QGroupBox("1. Importar Dados")
         l  = QVBoxLayout()
         self.btn_load_film = QPushButton("Carregar Filme (.csv)")
@@ -109,6 +121,7 @@ class AnalisadorMulticamada(QMainWindow):
         return gb
 
     def _build_gb_layers(self):
+        """Grupo 'Camadas': lista e botoes de adicionar, editar e remover."""
         gb = QGroupBox("2. Pilha de Camadas")
         l  = QVBoxLayout()
         self.list_layers = QListWidget()
@@ -199,6 +212,7 @@ class AnalisadorMulticamada(QMainWindow):
         return gb
 
     def _build_gb_actions(self):
+        """Grupo de acoes: ajustar, ajuste automatico, parar, mapa, simulador e ajuda."""
         gb = QGroupBox("4. Execução & Ferramentas")
         l  = QVBoxLayout()
 
@@ -235,6 +249,7 @@ class AnalisadorMulticamada(QMainWindow):
         return gb
 
     def _build_log_box(self):
+        """Caixa de texto do log de execucao."""
         self.log_box = QTextEdit()
         self.log_box.setReadOnly(True)
         return self.log_box
@@ -243,13 +258,16 @@ class AnalisadorMulticamada(QMainWindow):
     # Lógica de estratégia espectral
     # ──────────────────────────────────────────────────────────────────
     def _on_phase_changed(self, phase_text):
+        """Atualiza a descricao e o grafico de pesos quando a fase muda."""
         self.gb_custom.setVisible(phase_text == PHASE_CUSTOM)
         self._refresh_strategy_label()
 
     def _quick_set_phase(self, phase):
+        """Atalho: seleciona uma fase no combo."""
         self.combo_phase.setCurrentText(phase)
 
     def _refresh_strategy_label(self):
+        """Mostra o texto explicativo da fase escolhida."""
         phase = self.combo_phase.currentText()
         desc  = PHASE_DESCRIPTIONS.get(phase, "")
         cut   = self.spin_cutoff.value()
@@ -365,6 +383,7 @@ class AnalisadorMulticamada(QMainWindow):
     # Utilitários de layout
     # ──────────────────────────────────────────────────────────────────
     def _create_plot_tab(self):
+        """Cria uma aba com figura matplotlib e barra de ferramentas."""
         w   = QWidget()
         l   = QVBoxLayout(w)
         fig = Figure()
@@ -375,6 +394,7 @@ class AnalisadorMulticamada(QMainWindow):
         return {'widget': w, 'fig': fig, 'canvas': canvas}
 
     def _setup_axes(self):
+        """Cria os eixos de T, n, k e alfa e seus rotulos."""
         self.ax_T = self.tab_T['fig'].add_subplot(111)
         self.ax_T.set_title("Ajuste Multicamadas")
         self.ax_T.set_ylabel("Transmissão (%)")
@@ -396,6 +416,7 @@ class AnalisadorMulticamada(QMainWindow):
     # Janelas auxiliares
     # ──────────────────────────────────────────────────────────────────
     def open_mapping(self):
+        """Abre o mapa de erro antigo com as camadas atuais."""
         if self.data_film is None or not self.layers:
             QMessageBox.warning(self, "Atenção", "Carregue filme e adicione camadas primeiro.")
             return
@@ -408,6 +429,7 @@ class AnalisadorMulticamada(QMainWindow):
             self.log(f"Erro ao abrir mapa: {e}")
 
     def open_simulator(self):
+        """Abre o Laboratorio Virtual."""
         try:
             self.sim_window = SimulatorWindow(self)
             self.sim_window.show()
@@ -415,6 +437,7 @@ class AnalisadorMulticamada(QMainWindow):
             self.log(f"Erro ao abrir simulador: {e}")
 
     def open_help(self):
+        """Abre o guia passo a passo."""
         try:
             dlg = HelpDialog(self)
             dlg.exec_()
@@ -425,6 +448,7 @@ class AnalisadorMulticamada(QMainWindow):
     # Gerenciamento de camadas
     # ──────────────────────────────────────────────────────────────────
     def add_layer(self):
+        """Abre o editor para uma camada nova e a adiciona a lista."""
         try:
             dlg = LayerEditorDialog(self, pre_analysis=self._pre_analysis)
             if dlg.exec_():
@@ -438,12 +462,14 @@ class AnalisadorMulticamada(QMainWindow):
             self.log(f"Erro add: {e}")
 
     def remove_layer(self):
+        """Remove a camada selecionada."""
         row = self.list_layers.currentRow()
         if row >= 0:
             del self.layers[row]
             self.update_layer_list()
 
     def edit_layer(self):
+        """Abre o editor com a camada selecionada e salva as mudancas."""
         try:
             row = self.list_layers.currentRow()
             if row >= 0:
@@ -456,6 +482,7 @@ class AnalisadorMulticamada(QMainWindow):
             self.log(f"Erro edit: {e}")
 
     def update_layer_list(self):
+        """Redesenha a lista de camadas (nome, espessura e numero de travas)."""
         self.list_layers.clear()
         for i, l in enumerate(self.layers):
             thick  = l.get('params', {}).get('espessura', '?')
@@ -473,6 +500,12 @@ class AnalisadorMulticamada(QMainWindow):
     # Carregamento de dados
     # ──────────────────────────────────────────────────────────────────
     def load_data(self, ftype):
+        """Le um CSV/TXT de filme (ftype='film') ou de substrato.
+
+        Detecta sozinho o separador e a primeira linha numerica. Para o substrato,
+        calcula n(lambda) invertendo a formula de lamina com duas superficies.
+        Depois tenta a pre-analise de Swanepoel.
+        """
         path, _ = QFileDialog.getOpenFileName(
             self, "Abrir", "", "CSV (*.csv *.txt)"
         )
@@ -599,6 +632,7 @@ class AnalisadorMulticamada(QMainWindow):
     # Otimização
     # ──────────────────────────────────────────────────────────────────
     def _interpolated_nk_sub(self, lam):
+        """n, k do substrato interpolados na grade lam (vidro n = 1,5 se nao houver)."""
         if self.substrate_nk_cache:
             try:
                 nk = self.substrate_nk_cache
@@ -614,6 +648,7 @@ class AnalisadorMulticamada(QMainWindow):
         return self.worker_thread is not None and self.worker_thread.isRunning()
 
     def start_optimization(self):
+        """Monta pesos e travas da estrategia escolhida e roda o OptimizationWorker."""
         if self.data_film is None or not self.layers:
             QMessageBox.warning(self, "Erro", "Carregue o filme e adicione camadas.")
             return
@@ -653,6 +688,7 @@ class AnalisadorMulticamada(QMainWindow):
         self.worker_thread.start()
 
     def stop_optimization(self):
+        """Pede ao worker que pare (a DE para no proximo callback)."""
         if self.worker:
             self.worker.is_running = False
 
@@ -688,11 +724,15 @@ class AnalisadorMulticamada(QMainWindow):
 
 
     def update_live_plot(self, d):
+        """Atualiza a curva de ajuste durante a otimizacao."""
         if self.data_film is not None:
             self.line_fit.set_data(self.data_film[:, 0], d['T'] * 100)
             self.tab_T['canvas'].draw()
 
     def done(self, res):
+        """Recebe o resultado: atualiza camadas, graficos de T, n, k e alfa e o log,
+        e encerra a thread do worker.
+        """
         self.layers = res['final_layers']
         self.update_layer_list()
 
@@ -736,5 +776,6 @@ class AnalisadorMulticamada(QMainWindow):
             self.btn_auto.setEnabled(True)
 
     def log(self, m):
+        """Escreve uma linha com horario na caixa de log."""
         ts = datetime.datetime.now().strftime('%H:%M:%S')
         self.log_box.append(f"[{ts}] {m}")

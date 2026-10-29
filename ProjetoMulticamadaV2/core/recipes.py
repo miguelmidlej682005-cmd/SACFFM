@@ -1,3 +1,10 @@
+"""recipes.py - Receitas de otimizacao por fases (usadas pela interface antiga).
+
+get_recipe() olha os modelos das camadas e decide a estrategia: com semicondutor
+e dieletrico juntos, primeiro ancora a espessura na regiao transparente (NIR) com
+os parametros de absorcao travados e depois libera a absorcao para extrair o gap.
+apply_weights() gera o vetor de pesos por regiao espectral para o erro.
+"""
 import numpy as np
 
 # Lista de parâmetros que controlam a absorção (K)

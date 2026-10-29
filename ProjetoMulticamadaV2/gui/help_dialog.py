@@ -1,7 +1,10 @@
+"""help_dialog.py - Janela de ajuda com o guia passo a passo da interface antiga."""
 from PyQt5.QtWidgets import QDialog, QVBoxLayout, QTextBrowser, QPushButton
 
 class HelpDialog(QDialog):
+    """Dialogo com o guia de uso em HTML (QTextBrowser)."""
     def __init__(self, parent=None):
+        """Monta o texto do guia e o botao de fechar."""
         super().__init__(parent)
         self.setWindowTitle("Guia Passo a Passo - Como usar o Software")
         self.resize(700, 600)

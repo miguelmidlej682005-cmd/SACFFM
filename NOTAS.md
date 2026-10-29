@@ -60,6 +60,12 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-10-29 — Codigo comentado, README e licenca MIT
+- Subida da versao atual completa (inclui `core/franjas.py`, `core/substrato.py`, `core/preprocess.py`, `requirements.txt`, `abrir_SACFFM.bat`, a biblioteca antiga da serie 60 W e `main_antigo.py`, que nao estavam no ultimo commit).
+- Todos os modulos, classes e funcoes ganharam docstring em portugues explicando o papel de cada um. Nenhuma linha de logica mudou: o AST de cada arquivo, sem as docstrings, e identico ao original.
+- `README.md` reescrito (o que o programa faz, como rodar, estrutura do codigo) e licenca MIT adicionada em `LICENSE`.
+- Teste rapido apos a mudanca: S_0_60 com vidro deu Tauc-Lorentz, d = 252 nm, Egap = 3,08 eV, RMS 0,38 %T (igual a rodada anterior).
+
 ### 2026-07-17 — Importador robusto (aceita todos os formatos) + teste final de tudo
 - **Importador (carregar_csv em gui/analisador_novo.py):** agora aceita os 5
   formatos usados: `;`+virgula-decimal sem cabecalho (S_*.csv); virgula+ponto com
