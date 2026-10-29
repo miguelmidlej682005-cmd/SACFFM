@@ -85,6 +85,7 @@ def _tmm_two(L, n1, d1, n2, d2, n_sub, k_sub):
     """Matriz de transferência de duas camadas (rugosidade + filme)."""
     n0 = 1.0
     def mat(nc, d):
+        """Matriz caracteristica 2x2 de uma camada (indice nc, espessura d)."""
         phi = 2 * np.pi * nc * d / L
         phi = phi.real + 1j * np.clip(phi.imag, None, 50.0)
         c = np.cos(phi); s = np.sin(phi)
@@ -136,6 +137,7 @@ def transmissao_rugosa(L, model, params, n_sub, k_sub,
     n_film = indice_com_urbach(L, model, params)
 
     def _uma(d_i):
+        """T para uma espessura d_i, com ou sem a camada EMA de rugosidade no topo."""
         if rugosidade > 0.5:
             n_rug = bruggeman_ema(n_film, f_void)
             return _tmm_two(L, n_rug, rugosidade, n_film, d_i, n_sub, k_sub)

@@ -1,3 +1,9 @@
+"""mapping_dialog.py - Mapa de erro da interface ANTIGA (gui/main_window.py).
+
+Varre dois parametros quaisquer das camadas num grid e mostra log10(MSE).
+A interface nova usa gui/mapa_erro.py, que tem a mesma fisica do ajuste,
+faixas automaticas e cortes 1D.
+"""
 import numpy as np
 import traceback
 from PyQt5.QtWidgets import (
@@ -12,12 +18,14 @@ from matplotlib.figure import Figure
 from core.physics import transfer_matrix_multilayer
 
 class MappingWorker(QThread):
+    """Thread que calcula log10(MSE) num grid de dois parametros."""
     progress=pyqtSignal(int)
     finished=pyqtSignal(object) #retorna X, Y, Z_mse
     error=pyqtSignal(str)       #sinal para avisar se der erro
 
     def __init__(self, layer_list, nk_sub, lam, target_T, 
                  param1_info, param2_info, resolution=40):
+        """param1_info/param2_info: (indice da camada, chave, minimo, maximo)."""
         super().__init__()
         self.layer_list=layer_list
         self.nk_sub=nk_sub
@@ -28,6 +36,9 @@ class MappingWorker(QThread):
         self.res = resolution
 
     def run(self):
+        """Varre o grid, emitindo progress a cada 50 pontos e finished com (X, Y, Z).
+        Pontos em que a fisica falha ficam com Z = 0.
+        """
         try:
             print("THREAD: Iniciando cálculos...")
             #cria os eixos
@@ -73,7 +84,9 @@ class MappingWorker(QThread):
             self.error.emit(str(e))
 
 class MappingDialog(QDialog):
+    """Janela do mapa antigo: escolha dos parametros, faixas e grafico."""
     def __init__(self, parent=None, layers=None, data_film=None, nk_sub=None):
+        """Recebe as camadas atuais, o espectro do filme e o substrato."""
         super().__init__(parent)
         self.setWindowTitle("Mapeamento de Erro (Landscape)")
         self.resize(950, 700)
@@ -83,6 +96,7 @@ class MappingDialog(QDialog):
         self.init_ui()
         
     def init_ui(self):
+        """Monta os combos de parametros, as faixas, o botao e o grafico."""
         layout = QHBoxLayout(self)
         #ui do painel lateral
         panel = QWidget()
@@ -141,6 +155,7 @@ class MappingDialog(QDialog):
         layout.addLayout(plot_layout)
 
     def populate_combo(self, combo):
+        """Lista no combo todos os parametros de todas as camadas."""
         combo.clear()
         if not self.layers: return
         for i, layer in enumerate(self.layers):
@@ -150,6 +165,7 @@ class MappingDialog(QDialog):
                     combo.addItem(f"L{i+1} ({name}) - {key}", (i, key))
 
     def start_mapping(self):
+        """Le as escolhas, copia as camadas e dispara o MappingWorker."""
         print("DEBUG: Botão clicado.") 
         
         #essa parte serve para prevenir crashs
@@ -198,12 +214,14 @@ class MappingDialog(QDialog):
             self.btn_run.setEnabled(True)
 
     def on_worker_error(self, msg):
+        """Reabilita o botao e mostra o erro."""
         print(f"DEBUG: Erro no Worker: {msg}")
         QMessageBox.critical(self, "Erro", f"Erro no cálculo:\n{msg}")
         self.btn_run.setEnabled(True)
         self.lbl_status.setText("Erro.")
 
     def plot_result(self, data):
+        """Desenha o mapa de contorno de log10(MSE)."""
         print("DEBUG: Plotando...")
         try:
             X,Y,Z= data

@@ -1,3 +1,13 @@
+"""optimizer.py - Workers de otimizacao da interface ANTIGA (gui/main_window.py).
+
+OptimizationWorker: ajuste generico de um empilhamento qualquer (evolucao
+diferencial global + refino TRF ponderado), com parametros travados pelo usuario.
+TwoPhaseWorker: otimizacao automatica em duas fases (1: espessura e fundo
+dieletrico na regiao transparente; 2: absorcao/bandgap), com limites tirados da
+pre-analise de Swanepoel.
+
+A interface nova (gui/analisador_novo.py) usa os motores de core/ no lugar destes.
+"""
 import numpy as np
 import traceback
 from PyQt5.QtCore import QObject, pyqtSignal
@@ -11,6 +21,11 @@ ABSORPTION_PARAM_NAMES = {
 }
 
 class OptimizationWorker(QObject):
+    """Ajuste generico de multicamadas em uma unica fase.
+
+    Sinais: update_plot (T parcial para o grafico ao vivo), finished (camadas
+    finais, T simulada e MSE) e log (mensagens de progresso).
+    """
     update_plot = pyqtSignal(dict)
     finished    = pyqtSignal(dict)
     log         = pyqtSignal(str)
@@ -119,6 +134,9 @@ class OptimizationWorker(QObject):
 
     # ------------------------------------------------------------------
     def run(self):
+        """Roda a evolucao diferencial e o refino TRF. Sempre emite finished,
+        mesmo em caso de erro, para a interface reabilitar os botoes.
+        """
         try:
             n_free   = len(self.flat_bounds)
             n_total  = sum(len(l.get('params_config', [])) for l in self.layers)
@@ -150,6 +168,7 @@ class OptimizationWorker(QObject):
             w_sqrt = np.sqrt(self.weight_vector)
 
             def residuals_fn(flat_params):
+                """Residuos ponderados (raiz dos pesos espectrais) para o least_squares."""
                 current_layers = self.reconstruct_layers(flat_params)
                 T_sim = transfer_matrix_multilayer(
                     self.lam, current_layers, self.nk_sub[0], self.nk_sub[1]
@@ -258,6 +277,10 @@ class TwoPhaseWorker(QObject):
 
     # ------------------------------------------------------------------
     def __init__(self, target_T, lam, nk_sub, layers, pre_analysis=None):
+        """Le a pre-analise (borda, Egap, espessura, n das franjas) e monta, para cada
+        camada, limites fisicos apertados: espessura ancorada em n*d das franjas,
+        Egap na faixa estimada e E0 sempre acima do gap.
+        """
         super().__init__()
         self.target_T   = target_T
         self.lam        = lam
@@ -394,6 +417,7 @@ class TwoPhaseWorker(QObject):
                       f"corte={self._cutoff_desc(weight_vector)}")
 
         def reconstruct(flat):
+            """Copia as camadas e escreve nelas os valores livres de flat (via param_map)."""
             cl = []
             for l in layers:
                 nl = l.copy(); nl['params'] = l['params'].copy(); cl.append(nl)
@@ -403,6 +427,7 @@ class TwoPhaseWorker(QObject):
             return cl
 
         def obj_de(flat):
+            """MSE ponderado na grade reduzida, usado pela evolucao diferencial."""
             if not self.is_running:
                 return 1e6
             try:
@@ -415,6 +440,7 @@ class TwoPhaseWorker(QObject):
                 return 1e9
 
         def cb_de(xk, convergence=None):
+            """Callback da DE: envia a T atual para o grafico; retornar True interrompe."""
             if not self.is_running:
                 return True
             try:
@@ -441,6 +467,7 @@ class TwoPhaseWorker(QObject):
         w_sqrt     = np.sqrt(w_full_n)
 
         def residuals(flat):
+            """Residuos ponderados na resolucao completa para o refino TRF."""
             try:
                 cl   = reconstruct(flat)
                 Tsim = transfer_matrix_multilayer(
@@ -471,6 +498,7 @@ class TwoPhaseWorker(QObject):
 
     # ------------------------------------------------------------------
     def _cutoff_desc(self, w):
+        """Texto curto dizendo se os pesos favorecem o IR ou o UV (para o log)."""
         mid = len(self.lam) // 2
         if w[:mid].mean() < w[mid:].mean():
             return f"IR dominante (λ>{self.lam[mid]:.0f}nm)"
@@ -478,6 +506,7 @@ class TwoPhaseWorker(QObject):
 
     # ------------------------------------------------------------------
     def _log_layer(self, layers):
+        """Escreve no log os parametros finais de cada camada."""
         for i, l in enumerate(layers):
             self.log.emit(f"  Camada {i+1}: {l.get('ui_name','?')}")
             for k, v in l['params'].items():
@@ -485,6 +514,10 @@ class TwoPhaseWorker(QObject):
 
     # ------------------------------------------------------------------
     def run(self):
+        """Executa a Fase 1 (pesos altos acima de lam_edge + 50 nm, so espessura e
+        fundo livres) e depois a Fase 2 (pesos uniformes, so absorcao livre) e
+        emite finished com o resultado final.
+        """
         try:
             # Cortes calculados a partir da borda de absorcao
             # Fase 1: inclui TODAS as franjas (acima da borda + 50nm)

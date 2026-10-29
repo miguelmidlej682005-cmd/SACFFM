@@ -1,3 +1,10 @@
+"""simulator.py - Laboratorio Virtual de Materiais.
+
+Janela em que o usuario escolhe um modelo de dispersao e mexe nos parametros
+por sliders, vendo na hora a transmitancia, n/k e alfa de uma monocamada sobre
+vidro generico (n = 1,5). Serve para criar intuicao sobre o efeito de cada
+parametro antes de ajustar dados reais. Os resultados podem ser exportados em CSV.
+"""
 import sys
 import os
 import numpy as np
@@ -21,7 +28,9 @@ from core.physics import transfer_matrix_multilayer, compute_complex_index
 from data.materials import MODEL_CONFIGS
 
 class SimulatorWindow(QDialog):
+    """Janela do Laboratorio Virtual (sliders -> simulacao instantanea)."""
     def __init__(self, parent=None):
+        """Define a faixa simulada (300-1000 nm) e o substrato generico e monta a interface."""
         super().__init__(parent)
         self.setWindowTitle("Laboratório Virtual de Materiais")
         self.resize(1150, 750)
@@ -36,6 +45,7 @@ class SimulatorWindow(QDialog):
         self.init_ui()
         
     def init_ui(self):
+        """Monta o painel esquerdo (modelo + sliders + exportar) e as abas de graficos."""
         layout = QHBoxLayout(self)
         
         #lado esquerdo da ui
@@ -86,6 +96,7 @@ class SimulatorWindow(QDialog):
         self.load_sliders()
 
     def create_plot_tab(self, title, ylabel):
+        """Cria uma aba com figura matplotlib, barra de ferramentas e eixos rotulados."""
         w=QWidget()
         l=QVBoxLayout(w)
         fig=Figure()
@@ -102,6 +113,7 @@ class SimulatorWindow(QDialog):
 
     def init_lines(self):
         #linhas iniciais
+        """Cria as curvas vazias de T, n, k e alfa que a simulacao vai atualizando."""
         self.line_T,=self.tab_T['ax'].plot([], [], 'r-', linewidth=2)
         self.line_n,=self.tab_nk['ax'].plot([], [], 'b-', label='n (Índice)')
         self.line_k,=self.tab_nk['ax'].plot([], [], 'r-', label='k (Extinção)')
@@ -110,6 +122,9 @@ class SimulatorWindow(QDialog):
 
     def load_sliders(self):
         #limpa sliders antigos
+        """Recria os sliders com os parametros do modelo escolhido.
+        Cada slider vai de 0 a 1000 e e mapeado linearmente para [minimo, maximo].
+        """
         for i in reversed(range(self.slider_layout.count())): 
             item= self.slider_layout.itemAt(i)
             if item.widget(): item.widget().setParent(None)
@@ -140,12 +155,14 @@ class SimulatorWindow(QDialog):
         self.update_simulation()
 
     def on_slider_change(self, value, key, vmin, vmax, label_widget):
+        """Converte a posicao do slider para o valor real e refaz a simulacao."""
         real_value= vmin+(value / 1000.0)*(vmax-vmin)
         label_widget.setText(f"{key}: {real_value:.4f}")
         self.sliders[key] =real_value
         self.update_simulation()
 
     def update_simulation(self):
+        """Calcula T (matriz de transferencia), n, k e alfa e redesenha os graficos."""
         model_name= self.combo_model.currentText()
         try:
             #adapta simulação para multicamada
@@ -183,6 +200,7 @@ class SimulatorWindow(QDialog):
             print(f"Erro simulador: {e}")
 
     def export_csv(self):
+        """Salva lambda, T (%), n, k e alfa (cm^-1) da simulacao atual em CSV."""
         if self.sim_data is None:return
         path, _ = QFileDialog.getSaveFileName(self, "Salvar", "simulacao.csv", "CSV (*.csv)")
         if not path: return

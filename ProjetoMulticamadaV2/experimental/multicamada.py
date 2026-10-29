@@ -155,6 +155,7 @@ def erro_por_regiao(lam, T_fit, T_exp):
 
 # ── Ajuste ──────────────────────────────────────────────────────────────────
 def _pesos_regiao(lam, peso_borda=3.0):
+    """Pesos por ponto: peso_borda na borda (350-460 nm), 1 no resto; media 1."""
     W = np.ones_like(lam)
     W[(lam >= 350) & (lam < 460)] = peso_borda
     return W / W.mean()
@@ -179,14 +180,17 @@ def ajustar_multicamada(lam, T_exp, n_sub, k_sub, materiais, d_iniciais,
     W = _pesos_regiao(ld, peso_borda)
 
     def unpack(x):
+        """Separa x em espessuras, escalas de indice, k de Urbach por camada e E_urbach comum."""
         d = list(x[:nL]); sc = list(x[nL:2 * nL])
         ku = list(x[2 * nL:3 * nL]); Eu = x[3 * nL]
         return d, sc, ku, Eu
 
     def camadas(d, sc, ku, Eu):
+        """Lista de tuplas (material, d, escala, k_urbach, E_urbach) aceita por transmitancia()."""
         return [(materiais[i], d[i], sc[i], ku[i], Eu) for i in range(nL)]
 
     def obj(x):
+        """MSE ponderado por regiao, usado pela evolucao diferencial."""
         d, sc, ku, Eu = unpack(x)
         T = transmitancia(ld, camadas(d, sc, ku, Eu), nds, kds)
         if not np.all(np.isfinite(T)):
@@ -198,6 +202,7 @@ def ajustar_multicamada(lam, T_exp, n_sub, k_sub, materiais, d_iniciais,
                                  polish=False, tol=1e-9)
 
     def resid(x):
+        """Residuos ponderados (raiz dos pesos) para o refino TRF."""
         d, sc, ku, Eu = unpack(x)
         T = transmitancia(ld, camadas(d, sc, ku, Eu), nds, kds)
         e = (T - td) * np.sqrt(W)

@@ -20,13 +20,18 @@ from PyQt5.QtWidgets import (
     QPushButton, QGroupBox, QComboBox, QDoubleSpinBox, QRadioButton,
     QButtonGroup, QTextEdit, QFileDialog, QMessageBox, QFrame, QSizePolicy,
     QMenu, QListWidget, QListWidgetItem, QAbstractItemView, QScrollArea,
-    QCheckBox,
+    QCheckBox, QSplitter,
 )
+from PyQt5.QtCore import Qt
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
+import matplotlib
+matplotlib.rcParams.update({'font.size': 11, 'axes.labelsize': 12,
+                            'axes.titlesize': 12, 'legend.fontsize': 10})
 
 from core.motor_ajuste import MotorWorker, erro_por_regiao
+from core.substrato import substrato_do_medido
 from core.physics import compute_complex_index
 # Ferramentas avancadas (reaproveitadas do app antigo)
 from gui.layer_editor import LayerEditorDialog
@@ -38,7 +43,7 @@ from data.materials import MODEL_CONFIGS
 from core.motor_multicamada import carregar_biblioteca, MulticamadaWorker
 
 
-def carregar_csv(path):
+def carregar_csv(path, coluna=1):
     """Le espectro (coluna x, coluna %T) de forma robusta.
 
     Aceita: cabecalho de texto ou sem cabecalho; delimitador , ; TAB ou espaco;
@@ -75,10 +80,13 @@ def carregar_csv(path):
         if len(p) < 2:
             continue
         try:
-            xs.append(float(p[0].replace(',', '.')))
-            ys.append(float(p[1].replace(',', '.')))
-        except ValueError:
+            xv = float(p[0].replace(',', '.'))
+            yv = float(p[coluna].replace(',', '.'))
+            xs.append(xv); ys.append(yv)
+        except (ValueError, IndexError):
             continue
+    if not xs:
+        return np.zeros((0, 2))
     d = np.column_stack([xs, ys])
     d = d[np.isfinite(d[:, 0]) & np.isfinite(d[:, 1])]
     # coluna x em energia (eV, valores ~1-6) em vez de nm (~200-1100)? converte.
@@ -114,17 +122,41 @@ def _plot_dado_extrap(ax, x, y, unc, cor, rotulo=None, lw=1.3):
     ax.plot(x, yu, ':', color=cor, lw=lw, alpha=0.55)
 
 
+def _mascara_extrap(r):
+    """True onde n/k/alfa NAO sao restringidos pelo dado: filme opaco (T~0) ou
+    abaixo do comprimento de onda de corte do substrato (sem luz para medir)."""
+    import numpy as _np
+    if r is None or 'T_fit' not in r:
+        return None
+    unc = _np.asarray(r['T_fit']) < T_THR_OPACO
+    if r.get('E_corte_sub'):
+        unc = unc | (_np.asarray(r['lam']) < 1239.84 / r['E_corte_sub'])
+    return unc
+
+
 def _topo_robusto(lam, *ys):
+    """Limite superior do eixo y: maximo das curvas acima de 280 nm, com 15% de folga.
+    Ignora o UV profundo, onde k/alfa extrapolados explodem e achatariam o grafico.
+    """
     import numpy as _np
     m = lam > 280
     return max((_np.nanmax(y[m]) for y in ys if _np.any(m)), default=1.0) * 1.15
 
 
 class Analisador(QMainWindow):
+    """Janela principal do SACFFM (interface nova).
+
+    Fluxo: carregar filme e substrato -> escolher amostra desconhecida (ajuste
+    automatico de 1 camada testando modelos) ou montar o empilhamento ->
+    ajustar -> ver resultados, graficos e exportar. As ferramentas avancadas
+    (editor de modelo, ajuste manual, laboratorio virtual, mapa de erro) ficam
+    no menu 'Outras ferramentas'.
+    """
     def __init__(self):
+        """Inicializa o estado (dados, resultado, thread do ajuste) e carrega a biblioteca."""
         super().__init__()
         self.setWindowTitle('Analisador de Filmes Finos - Transmitancia')
-        self.resize(1250, 820)
+        self.resize(1500, 950)
 
         self.data_film = None      # array (lam, %T)
         self.data_sub = None       # array (lam, %T)
@@ -142,31 +174,47 @@ class Analisador(QMainWindow):
 
     # ── Construção da interface ─────────────────────────────────────────
     def _montar(self):
+        """Monta o layout: painel de controles | grafico (divisoria arrastavel) e log embaixo."""
         central = QWidget()
         self.setCentralWidget(central)
         raiz = QVBoxLayout(central)
 
-        topo = QHBoxLayout()
+        # Paineis redimensionaveis (arraste as divisorias): painel de controles |
+        # grafico, e em baixo o log. Nada de largura fixa em pixel, que ficava
+        # espremido em telas com escala > 100%.
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setFixedWidth(380)
+        scroll.setMinimumWidth(420)
         scroll.setWidget(self._painel_esquerdo())
-        topo.addWidget(scroll)
-        topo.addWidget(self._painel_direito(), 1)
-        raiz.addLayout(topo, 1)
+        h_split = QSplitter(Qt.Horizontal)
+        h_split.addWidget(scroll)
+        h_split.addWidget(self._painel_direito())
+        h_split.setStretchFactor(0, 0)
+        h_split.setStretchFactor(1, 1)
+        h_split.setSizes([460, 1040])
 
         # Log
         gb_log = QGroupBox('Registro (log)')
         l = QVBoxLayout(gb_log)
         self.log_box = QTextEdit()
         self.log_box.setReadOnly(True)
-        self.log_box.setFixedHeight(130)
+        self.log_box.setMinimumHeight(80)
         l.addWidget(self.log_box)
-        raiz.addWidget(gb_log)
+
+        v_split = QSplitter(Qt.Vertical)
+        v_split.addWidget(h_split)
+        v_split.addWidget(gb_log)
+        v_split.setStretchFactor(0, 1)
+        v_split.setStretchFactor(1, 0)
+        v_split.setSizes([780, 170])
+        raiz.addWidget(v_split)
 
     def _painel_esquerdo(self):
+        """Constroi o painel de controles: dados, substrato, tipo de amostra e
+        empilhamento, botao de ajuste, campos de resultado, biblioteca e exportacao.
+        """
         painel = QFrame()
-        painel.setFixedWidth(360)
+        painel.setMinimumWidth(400)
         v = QVBoxLayout(painel)
 
         # 1. Dados
@@ -201,25 +249,25 @@ class Analisador(QMainWindow):
         g2.addWidget(QLabel('n ='), 0, 1)
         g2.addWidget(self.spin_nsub, 0, 2)
         g2.addWidget(self.rb_medido, 1, 0, 1, 3)
-        dica = QLabel('Dica: para vidro, o valor constante (~1.51) costuma dar '
-                      'ajuste melhor; a queda de T do substrato no NIR e perda, '
-                      'nao indice.')
+        dica = QLabel('Dica: carregue sempre o espectro do substrato nu. O programa '
+                      'tira dele o indice e a absorcao do vidro (corte no UV). Use o '
+                      'valor constante so se nao tiver essa medida.')
         dica.setWordWrap(True)
-        dica.setStyleSheet('color:#666; font-size:8pt;')
+        dica.setStyleSheet('color:#666; font-size:9pt;')
         g2.addWidget(dica, 2, 0, 1, 3)
         v.addWidget(gb2)
 
         # 3. Empilhamento da amostra
         gbc = QGroupBox('3. Empilhamento da amostra')
         gc = QVBoxLayout(gbc)
-        self.chk_desconhecida = QCheckBox('Amostra desconhecida (ajuste automatico de 1 camada, testa modelos)')
+        self.chk_desconhecida = QCheckBox('Amostra desconhecida (1 camada, testa os modelos)')
         self.chk_desconhecida.setChecked(True)
         self.chk_desconhecida.toggled.connect(self._toggle_desconhecida)
         gc.addWidget(self.chk_desconhecida)
         info = QLabel('Desmarque para informar a estrutura conhecida: adicione os '
                       'materiais do TOPO (ar) para o SUBSTRATO e arraste para '
                       'reordenar. A espessura sai do ajuste (nao precisa informar).')
-        info.setWordWrap(True); info.setStyleSheet('color:#666; font-size:8pt;')
+        info.setWordWrap(True); info.setStyleSheet('color:#666; font-size:9pt;')
         gc.addWidget(info)
         hcam = QHBoxLayout()
         self.combo_mat = QComboBox()
@@ -232,7 +280,7 @@ class Analisador(QMainWindow):
         gc.addLayout(hcam)
         self.lista_cam = QListWidget()
         self.lista_cam.setDragDropMode(QAbstractItemView.InternalMove)
-        self.lista_cam.setFixedHeight(110)
+        self.lista_cam.setMinimumHeight(110)
         gc.addWidget(self.lista_cam)
         hrem = QHBoxLayout()
         self.btn_remc = QPushButton('Remover'); self.btn_remc.clicked.connect(self.remover_camada)
@@ -258,7 +306,9 @@ class Analisador(QMainWindow):
         gb4 = QGroupBox('5. Resultados')
         self.g4 = QGridLayout(gb4)
         self._campos = {}
-        campos = [('espessura', 'Espessura (nm)'), ('egap', 'Egap (eV)'),
+        campos = [('espessura', 'Espessura (nm)'),
+                  ('egaptauc', 'Egap Tauc direto (eV)'),
+                  ('egap', 'Egap modelo T-L (eV)'),
                   ('n633', 'n (633 nm)'), ('rmsb', 'RMS borda (%T)'),
                   ('rmsv', 'RMS visivel (%T)'), ('rmsn', 'RMS NIR (%T)'),
                   ('rmst', 'RMS total (%T)')]
@@ -274,24 +324,30 @@ class Analisador(QMainWindow):
         self.g4.addWidget(self.btn_todos, len(campos), 0, 1, 2)
         self.txt_todos = QTextEdit()
         self.txt_todos.setReadOnly(True)
-        self.txt_todos.setFixedHeight(160)
+        self.txt_todos.setMinimumHeight(160)
         self.txt_todos.setVisible(False)
         self.g4.addWidget(self.txt_todos, len(campos) + 1, 0, 1, 2)
         v.addWidget(gb4)
 
         # 5. Exportar
-        gb5 = QGroupBox('5. Exportar')
+        gb5 = QGroupBox('6. Exportar')
         g5 = QVBoxLayout(gb5)
         self.btn_csv = QPushButton('Exportar dados do ajuste (.csv)')
         self.btn_csv.clicked.connect(self.exportar_csv)
         self.btn_png = QPushButton('Exportar grafico atual (.png)')
         self.btn_png.clicked.connect(self.exportar_png)
+        self.btn_bib = QPushButton('Salvar material na biblioteca')
+        self.btn_bib.setToolTip('Guarda o ajuste desta MONOCAMADA como material para o '
+                                'montador de empilhamento (multicamada).')
+        self.btn_bib.clicked.connect(self.salvar_na_biblioteca)
+        self.btn_bib.setEnabled(False)
         g5.addWidget(self.btn_csv)
         g5.addWidget(self.btn_png)
+        g5.addWidget(self.btn_bib)
         v.addWidget(gb5)
 
         # 6. Ferramentas avancadas
-        gb6 = QGroupBox('6. Avancado')
+        gb6 = QGroupBox('7. Avancado')
         g6 = QVBoxLayout(gb6)
         self.btn_tools = QPushButton('Outras ferramentas')
         menu = QMenu(self)
@@ -310,6 +366,7 @@ class Analisador(QMainWindow):
         return painel
 
     def _painel_direito(self):
+        """Constroi o seletor de visualizacao e a area do grafico com barra de ferramentas."""
         painel = QWidget()
         v = QVBoxLayout(painel)
         barra = QHBoxLayout()
@@ -331,6 +388,9 @@ class Analisador(QMainWindow):
 
     # ── Dados ───────────────────────────────────────────────────────────
     def carregar_filme(self):
+        """Le o espectro do filme. Se o arquivo tiver uma 3a coluna (formato das
+        multicamadas: x, filme, substrato), usa essa coluna como substrato nu.
+        """
         path, _ = QFileDialog.getOpenFileName(self, 'Abrir filme', '', 'CSV (*.csv *.txt)')
         if not path:
             return
@@ -338,11 +398,19 @@ class Analisador(QMainWindow):
             self.data_film = carregar_csv(path)
             self.lbl_film.setText(os.path.basename(path) + f'  ({len(self.data_film)} pts)')
             self.log(f'Filme carregado: {os.path.basename(path)}')
+            # arquivo com 3a coluna (ex.: multicamada: E, filme, substrato): usa como substrato
+            sub = carregar_csv(path, coluna=2)
+            if len(sub) > 0.8 * len(self.data_film) and np.nanmax(sub[:, 1]) > 20:
+                self.data_sub = sub
+                self.lbl_sub.setText('3a coluna de ' + os.path.basename(path))
+                self.rb_medido.setChecked(True)
+                self.log('O arquivo tem uma 3a coluna: usada como espectro do substrato nu.')
             self.desenhar()
         except Exception as e:
             QMessageBox.critical(self, 'Erro', f'Falha ao ler o filme:\n{e}')
 
     def carregar_substrato(self):
+        """Le o espectro do substrato nu e marca a opcao 'substrato medido'."""
         path, _ = QFileDialog.getOpenFileName(self, 'Abrir substrato', '', 'CSV (*.csv *.txt)')
         if not path:
             return
@@ -357,12 +425,17 @@ class Analisador(QMainWindow):
     def _n_sub_para(self, lam):
         """Retorna (n_sub, k_sub) na grade do filme conforme a opcao escolhida."""
         if self.rb_medido.isChecked() and self.data_sub is not None:
+            # n da regiao transparente + absorcao do vidro como k (corte no UV,
+            # perda no NIR). Antes: k=0 e indice falso onde o vidro absorve.
             Ts = np.interp(lam, self.data_sub[:, 0], self.data_sub[:, 1]) / 100.0
-            return n_substrato_medido(Ts), np.zeros_like(lam)
+            return substrato_do_medido(lam, Ts)
         return np.full_like(lam, self.spin_nsub.value()), np.zeros_like(lam)
 
     # ── Ajuste ──────────────────────────────────────────────────────────
     def iniciar_ajuste(self):
+        """Dispara o ajuste numa QThread: MotorWorker (amostra desconhecida, 1 camada)
+        ou MulticamadaWorker (empilhamento montado pelo usuario).
+        """
         if self.data_film is None:
             QMessageBox.warning(self, 'Atencao', 'Carregue um filme primeiro.')
             return
@@ -398,15 +471,18 @@ class Analisador(QMainWindow):
         self.thread.start()
 
     def _toggle_desconhecida(self, checado):
+        """Com 'Amostra desconhecida' marcada, desabilita a montagem do empilhamento."""
         for w in (self.combo_mat, self.btn_addc, self.lista_cam,
                   self.btn_remc, self.btn_clrc):
             w.setEnabled(not checado)
 
     def _camadas_stack(self):
+        """Camadas do empilhamento na ordem da lista (topo -> substrato)."""
         return [self.lista_cam.item(i).data(Qt.UserRole)
                 for i in range(self.lista_cam.count())]
 
     def adicionar_camada(self):
+        """Adiciona ao empilhamento o material escolhido na biblioteca."""
         m = self.combo_mat.currentData()
         if not m:
             return
@@ -417,6 +493,7 @@ class Analisador(QMainWindow):
         self.lista_cam.addItem(it)
 
     def remover_camada(self):
+        """Remove as camadas selecionadas do empilhamento."""
         for it in self.lista_cam.selectedItems():
             self.lista_cam.takeItem(self.lista_cam.row(it))
 
@@ -438,10 +515,14 @@ class Analisador(QMainWindow):
         return out
 
     def _empilhamento_ok(self, r):
+        """Mostra o resultado do empilhamento: espessura, Egap e n(633) por camada
+        (separados por '/'), RMS por regiao e o painel de todos os parametros.
+        """
         self.resultado = r
         e = r['erros']
         flags = r.get('no_limite', [False] * len(r['espessuras']))
         def mark(i, s):
+            """Acrescenta '*' ao valor da camada i quando ele encostou no limite da busca."""
             return s + ('*' if i < len(flags) and flags[i] else '')
         self._campos['espessura'].setText(
             ' / '.join(mark(i, f'{d:.0f}') for i, d in enumerate(r['espessuras'])))
@@ -466,12 +547,16 @@ class Analisador(QMainWindow):
         self.desenhar()
 
     def _finalizar_thread(self):
+        """Encerra a thread do ajuste e reabilita o botao."""
         if self.thread is not None:
             self.thread.quit()
             self.thread.wait()
         self.btn_fit.setEnabled(True)
 
     def _ajuste_ok(self, r):
+        """Mostra o resultado da monocamada e guarda a camada do modelo vencedor
+        para as ferramentas avancadas (editor, ajuste manual, mapa de erro).
+        """
         self.resultado = r
         modelo = r.get('modelo', 'Tauc-Lorentz (Semicondutor)')
         # guarda a camada com o modelo VENCEDOR, para as ferramentas
@@ -480,15 +565,70 @@ class Analisador(QMainWindow):
         rk = r.get('ranking')
         if rk:
             self.log('Modelos testados (RMS %T): '
-                     + ', '.join(f'{m.split()[0]}={e:.2f}' for m, e in rk))
-        self.lbl_status.setText(f'concluido - modelo: {modelo.split()[0]}')
+                     + ', '.join(f'{m}={e:.2f}' for m, e in rk))
+        self.lbl_status.setText(f'concluido - modelo: {modelo}')
+        self.btn_bib.setEnabled(bool(r.get('para_biblioteca')))
         self._finalizar_thread()
         self.desenhar()
 
+    def salvar_na_biblioteca(self):
+        """Grava o material da monocamada ajustada em data/biblioteca_materiais.json.
+        Usa o ajuste HOMOGENEO (o motor multicamada trata cada camada como homogenea)."""
+        import json
+        from PyQt5.QtWidgets import QInputDialog
+        from core.motor_multicamada import caminho_biblioteca
+        r = self.resultado or {}
+        pb = r.get('para_biblioteca')
+        if not pb:
+            QMessageBox.warning(self, 'Biblioteca', 'Faca primeiro o ajuste de uma monocamada.')
+            return
+        nome, ok = QInputDialog.getText(self, 'Salvar na biblioteca',
+                                        'Nome do material (ex.: ZnO (amostra 12)):')
+        nome = (nome or '').strip()
+        if not ok or not nome:
+            return
+        path = caminho_biblioteca()
+        try:
+            with open(path, encoding='utf-8') as f:
+                d = json.load(f)
+        except Exception:
+            d = {'materiais': []}
+        mats = d.setdefault('materiais', [])
+        if any(m.get('nome') == nome for m in mats):
+            if QMessageBox.question(self, 'Biblioteca', f'"{nome}" ja existe. Substituir?') \
+                    != QMessageBox.Yes:
+                return
+            mats[:] = [m for m in mats if m.get('nome') != nome]
+        p = {k: float(v) for k, v in pb['params'].items()
+             if k not in ('_modelo', 'espessura', 'grad_n')}
+        mats.append({'nome': nome, 'modelo': pb['modelo'], 'params': p,
+                     'espessura_nm': round(float(pb['params'].get('espessura', 0))),
+                     'faixa_nm': [20, 2000], 'fonte': 'GUI',
+                     'rms_calibracao': round(float(pb['rms']), 2)})
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        self.biblioteca = mats
+        self.combo_mat.clear()
+        for m in mats:
+            self.combo_mat.addItem(m['nome'], m)
+        self.log(f'Material "{nome}" salvo na biblioteca ({pb["modelo"]}, RMS {pb["rms"]:.2f} %T).')
+
     def _mostrar_resultado(self, r):
+        """Preenche os campos de resultado da monocamada (espessura, Egap, Egap Tauc,
+        n(633) e RMS por regiao), em vermelho quando o valor e pouco confiavel.
+        """
         p = r['params']; e = r['erros']
         self._campos['espessura'].setText(f"{p.get('espessura', 0):.1f}")
-        self._campos['egap'].setText(f"{p['Egap']:.3f}" if 'Egap' in p else '-')
+        lim = r.get('no_limite') or []
+        eg_txt = f"{p['Egap']:.3f}" if 'Egap' in p else '-'
+        eg_preso = any(x.startswith('Egap') for x in lim)
+        self._campos['egap'].setText(eg_txt + ('  (no limite!)' if eg_preso else ''))
+        self._campos['egap'].setStyleSheet('font-weight:bold;' + ('color:#b00;' if eg_preso else ''))
+        egt = r.get('Egap_tauc')
+        indet = r.get('gap_indeterminado')
+        self._campos['egaptauc'].setText((f"{egt:.3f}" if egt else '-')
+                                         + ('  (>= corte do substrato)' if indet else ''))
+        self._campos['egaptauc'].setStyleSheet('font-weight:bold;' + ('color:#b00;' if indet else ''))
         self._campos['n633'].setText(f"{np.interp(633, r['lam'], r['n']):.3f}")
         self._campos['rmsb'].setText(f"{e['borda']:.2f}")
         self._campos['rmsv'].setText(f"{e['visivel']:.2f}")
@@ -497,6 +637,7 @@ class Analisador(QMainWindow):
         self._preencher_todos()
 
     def _toggle_todos(self, aberto):
+        """Mostra ou esconde o painel com todos os parametros do ajuste."""
         self.txt_todos.setVisible(aberto)
         self.btn_todos.setText(('- Ocultar' if aberto else '+ Mostrar')
                                + ' todos os parametros')
@@ -512,6 +653,16 @@ class Analisador(QMainWindow):
             linhas.append(f"Modelo: {modelo}")
             if 'delta_d' in r:
                 linhas.append(f"Espalhamento de espessura (delta_d): {r['delta_d']:.2f} nm")
+            if r.get('Egap_tauc'):
+                linhas.append(f"Egap Tauc direto (comparavel a literatura): {r['Egap_tauc']:.3f} eV")
+            if r.get('E04'):
+                linhas.append(f"Gap optico E04 (alpha = 1e4 cm-1): {r['E04']:.3f} eV")
+            if r.get('E_corte_sub'):
+                linhas.append(f"Corte do substrato (tau<0,3): {r['E_corte_sub']:.2f} eV"
+                              + ('  -> gap NAO determinavel com este substrato' if r.get('gap_indeterminado') else ''))
+            if r.get('no_limite'):
+                linhas.append('[!] No limite da busca (valor imposto, nao medido): '
+                              + ', '.join(r['no_limite']))
             linhas.append('')
             for k, val in r['params'].items():
                 if k == '_modelo':
@@ -560,6 +711,7 @@ class Analisador(QMainWindow):
         self.txt_todos.setPlainText('\n'.join(linhas))
 
     def _ajuste_erro(self, msg):
+        """Registra o erro do worker no log e libera a interface."""
         self.lbl_status.setText('erro')
         self.log('ERRO no ajuste: ' + msg)
         self._finalizar_thread()
@@ -576,6 +728,7 @@ class Analisador(QMainWindow):
 
     # ── Ferramentas avancadas ───────────────────────────────────────────
     def abrir_editor_camada(self):
+        """Abre o editor de camada para configurar modelo e travas do ajuste manual."""
         atual = self.layers[0] if self.layers else None
         try:
             dlg = LayerEditorDialog(self, layer_data=atual)
@@ -587,6 +740,7 @@ class Analisador(QMainWindow):
             QMessageBox.critical(self, 'Erro', str(ex))
 
     def ajuste_manual(self):
+        """Ajuste com o modelo e as travas escolhidos no editor (OptimizationWorker)."""
         if self.data_film is None:
             QMessageBox.warning(self, 'Atencao', 'Carregue um filme primeiro.')
             return
@@ -616,6 +770,7 @@ class Analisador(QMainWindow):
         self.thread.start()
 
     def _manual_ok(self, res):
+        """Converte o resultado do ajuste manual para o mesmo formato do motor automatico."""
         lam = self.data_film[:, 0]
         self.layers = res['final_layers']
         ly = self.layers[0]
@@ -631,6 +786,7 @@ class Analisador(QMainWindow):
         self.desenhar()
 
     def abrir_lab_virtual(self):
+        """Abre o Laboratorio Virtual (simulador com sliders)."""
         try:
             self.sim_win = SimulatorWindow(self)
             self.sim_win.show()
@@ -638,6 +794,7 @@ class Analisador(QMainWindow):
             QMessageBox.critical(self, 'Erro', str(ex))
 
     def abrir_mapa_erro(self):
+        """Abre o Mapa de Erro em torno do ultimo ajuste."""
         if self.resultado is None or 'permissiv_fundo' not in self.resultado.get('params', {}):
             QMessageBox.information(self, 'Info',
                 'Rode o AJUSTE AUTOMATICO primeiro. O mapa de erro explora o espaco '
@@ -654,6 +811,7 @@ class Analisador(QMainWindow):
             QMessageBox.critical(self, 'Erro', str(ex))
 
     def abrir_ajuda(self):
+        """Abre a janela de ajuda."""
         try:
             HelpDialog(self).exec_()
         except Exception as ex:
@@ -661,6 +819,10 @@ class Analisador(QMainWindow):
 
     # ── Gráficos ────────────────────────────────────────────────────────
     def desenhar(self):
+        """Redesenha o grafico conforme a vista escolhida: transmitancia, n/k, alfa
+        ou residuo por regiao. Em monocamada e multicamada, os trechos em que o
+        dado nao restringe n/k/alfa aparecem pontilhados.
+        """
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         vista = self.combo_vista.currentText()
@@ -677,9 +839,9 @@ class Analisador(QMainWindow):
                 ax.plot(r['lam'], r['T_fit'] * 100, 'r-', lw=1.3, label='Ajuste')
             ax.set_ylabel('Transmitancia (%)')
         elif vista == 'Indice (n, k)':
-            unc = (r['T_fit'] < T_THR_OPACO) if (r is not None and 'T_fit' in r) else None
+            unc = _mascara_extrap(r)
             if r is not None and 'n' in r:
-                ax.plot(r['lam'], r['n'], 'b-', label='n')
+                _plot_dado_extrap(ax, r['lam'], r['n'], unc, 'b', 'n')   # n tambem pontilhado onde opaco
                 ax2 = ax.twinx()
                 _plot_dado_extrap(ax2, r['lam'], r['k'], unc, 'r', 'k')
                 ax2.set_ylabel('k (: extrapolacao)', color='r')
@@ -689,14 +851,17 @@ class Analisador(QMainWindow):
             elif r is not None and 'camadas_nk' in r:
                 cols = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
                         '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf']
+                finas = r.get('camada_fina') or [False] * len(r['camadas_nk'])
                 for i, (nome, n, k) in enumerate(r['camadas_nk']):
-                    ax.plot(r['lam'], n, '-', color=cols[i % 10], label=f'n {nome}')
+                    u_i = np.ones_like(n, dtype=bool) if finas[i] else unc   # camada fina: nao determinada
+                    _plot_dado_extrap(ax, r['lam'], n, u_i, cols[i % 10],
+                                      f'n {nome}' + (' (fina: nao determinada)' if finas[i] else ''))
                 ax.set_ylabel('n')
                 ax.set_ylim(0, _topo_robusto(r['lam'], *[n for _, n, _ in r['camadas_nk']]))
             else:
                 ax.set_ylabel('n')
         elif vista == 'Absorcao (alfa)':
-            unc = (r['T_fit'] < T_THR_OPACO) if (r is not None and 'T_fit' in r) else None
+            unc = _mascara_extrap(r)
             if r is not None and 'alpha' in r:
                 _plot_dado_extrap(ax, r['lam'], r['alpha'], unc, 'g', 'alfa')
                 ax.set_ylim(0, _topo_robusto(r['lam'], r['alpha']))
@@ -704,9 +869,12 @@ class Analisador(QMainWindow):
                 cols = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
                         '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf']
                 als = []
+                finas = r.get('camada_fina') or [False] * len(r['camadas_nk'])
                 for i, (nome, n, k) in enumerate(r['camadas_nk']):
                     a = 4 * np.pi * k / (r['lam'] * 1e-7); als.append(a)
-                    _plot_dado_extrap(ax, r['lam'], a, unc, cols[i % 10], nome)
+                    u_i = np.ones_like(a, dtype=bool) if finas[i] else unc
+                    _plot_dado_extrap(ax, r['lam'], a, u_i, cols[i % 10],
+                                      nome + (' (fina: nao determinada)' if finas[i] else ''))
                 ax.set_ylim(0, _topo_robusto(r['lam'], *als))
             ax.set_ylabel('alfa (cm^-1)  (: = extrapolacao, T~0)')
         elif vista == 'Residuo por regiao':
@@ -722,12 +890,15 @@ class Analisador(QMainWindow):
         ax.grid(True, linestyle='--', alpha=0.4)
         h, lb = ax.get_legend_handles_labels()
         if lb:
-            ax.legend(loc='best', fontsize=8)
+            ax.legend(loc='best')
         self.fig.tight_layout()
         self.canvas.draw()
 
     # ── Exportação ──────────────────────────────────────────────────────
     def exportar_csv(self):
+        """Exporta lambda, T experimental e ajustada e n, k, alfa (monocamada) ou
+        n e k de cada camada (empilhamento).
+        """
         if self.resultado is None:
             QMessageBox.information(self, 'Info', 'Rode um ajuste antes de exportar.')
             return
@@ -741,12 +912,18 @@ class Analisador(QMainWindow):
             dados = np.column_stack([lam, T_exp, r['T_fit'] * 100, r['n'], r['k'], r['alpha']])
             cab = 'lambda_nm,T_exp_%,T_ajuste_%,n,k,alfa_cm-1'
         else:
-            dados = np.column_stack([lam, T_exp, r['T_fit'] * 100])
+            cols = [lam, T_exp, r['T_fit'] * 100]
             cab = 'lambda_nm,T_exp_%,T_ajuste_%'
+            # empilhamento: n e k de cada camada (topo -> substrato)
+            for i, (nome, n_c, k_c) in enumerate(r.get('camadas_nk', [])):
+                cols += [n_c, k_c]
+                cab += f',n_camada{i + 1},k_camada{i + 1}'
+            dados = np.column_stack(cols)
         np.savetxt(path, dados, delimiter=',', header=cab, comments='')
         self.log(f'Dados exportados: {os.path.basename(path)}')
 
     def exportar_png(self):
+        """Salva o grafico atual em PNG ou PDF."""
         path, _ = QFileDialog.getSaveFileName(self, 'Salvar grafico', 'grafico.png',
                                               'PNG (*.png);;PDF (*.pdf)')
         if not path:
@@ -756,6 +933,7 @@ class Analisador(QMainWindow):
 
     # ── Log ─────────────────────────────────────────────────────────────
     def log(self, msg):
+        """Escreve uma linha com horario no log."""
         import datetime
         ts = datetime.datetime.now().strftime('%H:%M:%S')
         self.log_box.append(f'[{ts}] {msg}')

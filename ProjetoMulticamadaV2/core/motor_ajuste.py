@@ -27,6 +27,8 @@ if _ROOT not in sys.path:
 from scipy.optimize import differential_evolution, least_squares
 from core.physics import compute_complex_index
 from core.pre_analysis import estimate_initial_params, estimate_egap
+from core.substrato import tau as _tau_sub
+from core.preprocess import grade_ajuste_energia
 from data.materials import MODEL_CONFIGS
 
 MODELO = 'Tauc-Lorentz (Semicondutor)'
@@ -40,6 +42,88 @@ K_MAX = 2.5
 # MENOR absorcao consistente com os dados -> reduz o pico de alpha exagerado na
 # borda (onde T esta saturado e alpha e pouco restringido).
 W_K = 3.0e-4
+
+# Termo de Drude (eletrons livres) no Tauc-Lorentz. Para nitretos nao dopados
+# (GaN/AlGaN) nao ha portadores livres na faixa medida; deixar o Drude livre so
+# servia para o ajuste "entortar" a linha de base do infravermelho com um termo
+# sem sentido fisico. Desligado por padrao; ligue para materiais condutores.
+USAR_DRUDE = False
+
+# Janela de busca do Egap. A estimativa da pre-analise (ee) e a borda de 10% de
+# T MAIS 0,2 eV; a janela antiga (ee +/- 0,2) ia so da borda para cima e prendia
+# o gap no limite inferior (ex.: GaN em 3,503 eV, referencia ~3,37). A janela
+# agora fica CENTRADA na borda medida (ee - 0,2), +/- 0,25 eV. Continua estreita
+# de proposito: o Egap do Tauc-Lorentz correlaciona com o alargamento C e, solto,
+# escorrega para valores nao fisicos.
+EG_ABAIXO, EG_ACIMA = 0.80, 0.05
+EG_ACIMA_DIRETO = 0.35
+
+# Tauc-Lorentz: o pico do oscilador (E0) precisa ficar ACIMA do gap. Sem isso o
+# ajuste chegou a por E0 abaixo de Egap. E0 passa a ser buscado como
+# E0 = Egap + dE0, com dE0 nesta faixa (eV).
+DE0_MIN, DE0_MAX = 0.3, 8.0
+
+# Folga relativa para considerar que um parametro "encostou" no limite da busca.
+TOL_LIMITE = 0.01
+
+
+def parametros_no_limite(valores, lo, hi, nomes, so_superior=()):
+    """Lista os parametros que terminaram encostados num limite da busca.
+    Um parametro no limite nao foi determinado pelo dado: o valor e imposto
+    pela faixa, nao medido. Para parametros cujo limite inferior significa
+    'ausente' (rugosidade, cauda de Urbach), so o limite superior conta."""
+    out = []
+    for v, a, b, nm in zip(valores, lo, hi, nomes):
+        span = b - a
+        if span <= 0:
+            continue
+        if v >= b - TOL_LIMITE * span:
+            out.append(f"{nm} (maximo {b:g})")
+        elif nm not in so_superior and v <= a + TOL_LIMITE * span:
+            out.append(f"{nm} (minimo {a:g})")
+    return out
+
+
+def gap_tauc_direto(lam, alpha, T_fit, T_min=0.02, alpha_min=1e4, largura=0.15):
+    """Gap de Tauc para transicao direta: extrapola o trecho mais ingreme de
+    (alpha*E)^2 x E ate o eixo E. E a definicao usada na literatura de GaN/AlGaN,
+    comparavel a valores publicados. Usa so a regiao em que o dado restringe
+    alpha (alpha >= 1e4 cm^-1 e T ajustado >= 2%, isto e, antes do filme ficar
+    opaco). Retorna None se nao houver trecho suficiente."""
+    E = 1239.84 / np.asarray(lam, float)
+    o = np.argsort(E)
+    E, a, Tf = E[o], np.asarray(alpha, float)[o], np.asarray(T_fit, float)[o]
+    m = (a >= alpha_min) & (Tf >= T_min)
+    if m.sum() < 6:
+        return None
+    Em, y = E[m], (a[m] * E[m]) ** 2
+    melhor = None
+    for i in range(len(Em) - 5):
+        j = i + 6
+        while j <= len(Em) and Em[j - 1] - Em[i] < largura:
+            j += 1
+        if j - i < 5:
+            continue
+        inc, lin = np.polyfit(Em[i:j], y[i:j], 1)
+        if inc > 0 and (melhor is None or inc > melhor[0]):
+            melhor = (inc, lin)
+    return None if melhor is None else float(-melhor[1] / melhor[0])
+
+
+def energia_e04(lam, alpha):
+    """Gap optico E04: energia em que alpha = 1e4 cm^-1. Definicao usual em
+    filmes finos, independente dos parametros do modelo. None se fora da faixa."""
+    E = 1239.84 / np.asarray(lam, float)
+    a = np.asarray(alpha, float)
+    o = np.argsort(E); E, a = E[o], a[o]
+    acima = np.where(a >= 1e4)[0]
+    if len(acima) == 0 or acima[0] == 0:
+        return None
+    i = acima[0]
+    la, lb = np.log10(max(a[i - 1], 1e-12)), np.log10(a[i])
+    if lb == la:
+        return float(E[i])
+    return float(E[i - 1] + (4.0 - la) / (lb - la) * (E[i] - E[i - 1]))
 
 
 def _indice(lam, p):
@@ -55,33 +139,69 @@ def _indice(lam, p):
         # Egap) e DECAI no UV — sem o fundo espurio ~1/lam que a versao antiga
         # (k_urbach constante acima do gap) criava e inflava alpha. Mantem alpha
         # fisico e recupera o ajuste da borda que a cauda so-abaixo-do-gap perdia.
-        tail = ku * np.exp(-np.abs(E - p['Egap']) / Eu)
+        # Cauda SUAVE em torno de Eg: ku/cosh((E-Eg)/Eu). A forma anterior,
+        # ku*exp(-|E-Eg|/Eu), tem quina (derivada descontinua) em Eg e gerava um
+        # 'bico' artificial em T, k e alfa logo abaixo do gap. Mesma amplitude em Eg,
+        # mesmo decaimento exponencial dos dois lados longe de Eg.
+        # (Mudanca F) Cauda MONOTONA: sigmoide ku/(1+exp(-(E-Eg)/Eu)). Abaixo do gap
+        # decai como ku*exp((E-Eg)/Eu) (Urbach); acima satura em ku. A forma
+        # ku/cosh(...) tinha maximo EM Eg e, somada ao inicio lento (E-Eg)^2 do T-L,
+        # criava um 'calombo' em k/alfa logo acima do gap (visto no S_100_30).
+        tail = ku / (1.0 + np.exp(-np.clip((E - p['Egap']) / Eu, -50, 50)))
         nk = nk.real + 1j * (nk.imag + tail)
     return nk.real + 1j * np.clip(nk.imag, 0.0, K_MAX)
 
 
+N_SUBCAMADAS_GRAD = 6     # subcamadas usadas para o gradiente de indice
+GRAD_MAX = 0.20           # variacao relativa maxima de n entre topo e base
+GANHO_MIN_GRAD = 0.05     # so adota o gradiente se o RMS cair >= 5 %
+
+
 def _T(lam, p, n_sub, k_sub, delta_d=0.0, n_pontos=9):
-    """Transmitância de um filme sobre substrato, com Δd opcional (espalhamento)."""
+    """Transmitância de um filme sobre substrato, com Δd opcional (espalhamento)
+    e gradiente linear de indice opcional p['grad_n'] (filme nao homogeneo na
+    espessura: n(z) = n*(1 + g*(z/d - 1/2)), z = 0 na face do ar)."""
     n0 = 1.0
     ns = n_sub + 1j * k_sub
+    nc0 = _indice(lam, p)                       # o indice nao depende de d
+    nc0 = np.where(np.abs(nc0) < 1e-9, 1e-9 + 0j, nc0)
+    g = p.get('grad_n')
+    # (com 'grad_n' presente usa subcamadas mesmo em g = 0: a derivada numerica
+    # do otimizador precisa enxergar o efeito de g em torno de zero)
+    if g is not None:
+        g = float(g)
+        N = N_SUBCAMADAS_GRAD
+        fat = [1 + g * ((j + 0.5) / N - 0.5) for j in range(N)]
+    else:
+        N, fat = 1, [1.0]
+    R_sa = np.abs((ns - 1) / (ns + 1)) ** 2
+    # substrato espesso, incoerente e ABSORVENTE: tau = transmitancia interna
+    # (ver core/substrato.py). tau = 1 reproduz a formula antiga.
+    tq = _tau_sub(lam, k_sub)
 
     def _uma(d):
-        nc = _indice(lam, dict(p, espessura=d))
-        nc = np.where(np.abs(nc) < 1e-9, 1e-9 + 0j, nc)
-        phi = 2 * np.pi * nc * d / lam
-        phi = phi.real + 1j * np.clip(phi.imag, None, 50.0)
-        c = np.cos(phi); s = np.sin(phi)
-        M11, M12, M21, M22 = c, -1j * s / nc, -1j * nc * s, c
+        """T do filme com UMA espessura d: produto das matrizes das N subcamadas
+        (gradiente de indice) e substrato incoerente absorvente (tau).
+        """
+        M11 = np.ones_like(lam, complex); M12 = np.zeros_like(M11)
+        M21 = np.zeros_like(M11); M22 = np.ones_like(M11)
+        for f in fat:
+            nc = nc0.real * f + 1j * nc0.imag
+            phi = 2 * np.pi * nc * (d / N) / lam
+            phi = phi.real + 1j * np.clip(phi.imag, None, 50.0)
+            c = np.cos(phi); s = np.sin(phi)
+            a, b, cc, dd_ = c, -1j * s / nc, -1j * nc * s, c
+            M11, M12, M21, M22 = (M11 * a + M12 * cc, M11 * b + M12 * dd_,
+                                  M21 * a + M22 * cc, M21 * b + M22 * dd_)
         B = M11 + M12 * ns
         C = M21 + M22 * ns
         den = n0 * B + C
         den = np.where(np.abs(den) < 1e-15, 1e-15, den)
         T_fs = np.abs(2 * n0 / den) ** 2 * np.real(ns) / n0
         R_fs = np.abs((n0 * B - C) / den) ** 2
-        R_sa = np.abs((ns - 1) / (ns + 1)) ** 2
-        dd = 1 - R_fs * R_sa
+        dd = 1 - R_fs * R_sa * tq ** 2
         dd = np.where(np.abs(dd) < 1e-9, 1e-9, dd)
-        return np.nan_to_num(T_fs * (1 - R_sa) / dd)
+        return np.nan_to_num(T_fs * tq * (1 - R_sa) / dd)
 
     d0 = p['espessura']
     if delta_d < 0.5:
@@ -132,6 +252,9 @@ def ajustar_monocamada(lam, T_film, n_sub, k_sub, log=lambda s: None):
     hi = np.array([(n_est + 0.50) ** 2,          150, ee + 6.0, 6.0, ee + 0.20, 1.0, d_hi, 18.0, 0.15, 0.60])
 
     def unpack(x):
+        """Converte o vetor do otimizador x no dict de parametros e em delta_d.
+        Ordem de x: pf, A, E0, C, Egap, gama, d, delta_d, k_urbach, E_urbach.
+        """
         p = dict(base)
         for i, k in enumerate(keys):
             p[k] = x[i]
@@ -140,11 +263,11 @@ def ajustar_monocamada(lam, T_film, n_sub, k_sub, log=lambda s: None):
         p['E_urbach'] = x[9]
         return p, x[7]
 
-    step = max(1, len(lam) // 90)
-    ld, td = lam[::step], T_film[::step]
-    nds, kds = n_sub[::step], k_sub[::step]
+    # grade do ajuste uniforme em ENERGIA (ver core/preprocess.py)
+    ld, td, nds, kds = grade_ajuste_energia(lam, T_film, n_sub, k_sub, 90)
 
     def obj(x):
+        """Erro quadratico medio na grade em energia (funcao da busca global)."""
         p, dd = unpack(x)
         T = _T(ld, p, nds, kds, dd, 7)
         return 1e9 if not np.all(np.isfinite(T)) else float(np.mean((T - td) ** 2))
@@ -154,6 +277,7 @@ def ajustar_monocamada(lam, T_film, n_sub, k_sub, log=lambda s: None):
                                  popsize=14, seed=1, polish=False, tol=1e-8)
 
     def resid(x):
+        """Residuos T_modelo - T_medido para o refino local (least_squares)."""
         p, dd = unpack(x)
         T = _T(ld, p, nds, kds, dd, 7)
         e = T - td
@@ -204,14 +328,22 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
     keys, lo, hi = [], [], []
     for (k, v, mn, mx) in cfg:
         base[k] = v
+        if k in ('fator_plasma', 'gama_colis') and not USAR_DRUDE:
+            if k == 'fator_plasma':
+                base[k] = 0.0          # sem portadores livres (fixo, fora da busca)
+            continue
         keys.append(k)
         if k == 'espessura':
             lo.append(d_lo); hi.append(d_hi); base[k] = d0
         elif k == 'Egap':
-            lo.append(ee - 0.2); hi.append(ee + 0.2); base[k] = ee
+            # no modelo direto o Egap e o CENTRO da borda alargada (a absorcao ja
+            # comeca ~2*Gamma abaixo dele), entao fica acima da estimativa de T
+            acima = EG_ACIMA_DIRETO if 'direto' in model else EG_ACIMA
+            lo.append(ee - EG_ABAIXO); hi.append(ee + acima); base[k] = ee
         else:
             lo.append(mn); hi.append(mx)
-    tem_urbach = 'Tauc' in model
+    # o modelo direto ja tem cauda exponencial propria (Gamma_borda)
+    tem_urbach = 'Tauc' in model and 'direto' not in model
     if tem_urbach:
         base['k_urbach'] = 0.0; base['E_urbach'] = 0.1
     lo = list(lo) + [0.0] + ([0.0, 0.03] if tem_urbach else [])
@@ -226,23 +358,47 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
             i = keys.index('A'); lo[i], hi[i] = n_env - 0.25, n_env + 0.25
         if 'Tauc' in model and 'permissiv_fundo' in keys:
             i = keys.index('permissiv_fundo')
-            lo[i], hi[i] = (n_env - 0.5) ** 2, (n_env + 0.4) ** 2
+            # Piso de eps_inf = 1: o oscilador tambem contribui para eps1 (KK), entao
+            # eps_inf NAO e n^2; ancora-lo em (n-0,5)^2 o deixava preso no minimo.
+            lo[i], hi[i] = 1.0, (n_env + 0.4) ** 2
+    # Cauchy: n = A + B/lam^2 + C/lam^4. Com B ou C negativos o indice pode cair
+    # abaixo de 1 (nao fisico; ex.: n(633)=0,99 em filme fino sem franjas).
+    # Impoe dispersao normal e um piso de A.
+    if 'Cauchy' in model:
+        for kk, piso in (('A', 1.3), ('B', 0.0), ('C', 0.0)):
+            if kk in keys:
+                i = keys.index(kk)
+                lo[i] = max(lo[i], piso)
+                if hi[i] <= lo[i]:
+                    hi[i] = lo[i] + 1e-3
+                base[kk] = min(max(base[kk], lo[i]), hi[i])
+    # Tauc-Lorentz: busca E0 como deslocamento acima do gap (E0 = Egap + dE0).
+    e0_relativo = 'Tauc' in model and 'E0_pico' in keys and 'Egap' in keys
+    if e0_relativo:
+        i = keys.index('E0_pico')
+        lo[i], hi[i] = DE0_MIN, DE0_MAX
+        base['E0_pico'] = float(np.clip(base['E0_pico'] - ee, DE0_MIN, DE0_MAX))
     nK = len(keys)
 
     def unpack(x):
+        """Monta o dict de parametros do modelo a partir de x. Quando e0_relativo,
+        x guarda E0 - Egap e aqui volta a ser E0 absoluto. Retorna (params, delta_d).
+        """
         p = dict(base)
         for i, k in enumerate(keys):
             p[k] = x[i]
+        if e0_relativo:
+            p['E0_pico'] = p['Egap'] + p['E0_pico']
         dd = x[nK]
         if tem_urbach:
             p['k_urbach'] = x[nK + 1]; p['E_urbach'] = x[nK + 2]
         return p, dd
 
-    step = max(1, len(lam) // 90)
-    ld, td = lam[::step], T_film[::step]
-    nds, kds = n_sub[::step], k_sub[::step]
+    # grade do ajuste uniforme em ENERGIA (ver core/preprocess.py)
+    ld, td, nds, kds = grade_ajuste_energia(lam, T_film, n_sub, k_sub, 90)
 
     def obj(x):
+        """MSE da transmitancia + penalizacao suave de k (Occam), para a evolucao diferencial."""
         p, dd = unpack(x)
         T = _T(ld, p, nds, kds, dd, 7)
         if not np.all(np.isfinite(T)):
@@ -254,12 +410,16 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
                                  popsize=12, seed=1, polish=False, tol=1e-8)
 
     def resid(x):
+        """Residuos do refino local; valores nao finitos viram 1e6 para o TRF fugir deles."""
         p, dd = unpack(x)
         T = _T(ld, p, nds, kds, dd, 7)
         e = T - td
         return np.where(np.isfinite(e), e, 1e6)
 
     def refina(x0):
+        """Refino local (TRF, perda soft_l1) a partir de x0. Retorna (x, MSE).
+        Se o least_squares falhar, devolve o proprio x0.
+        """
         try:
             rt = least_squares(resid, x0=x0, bounds=(lo, hi), method='trf',
                                loss='soft_l1', max_nfev=400)
@@ -285,9 +445,69 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
     T_fit = _T(lam, p, n_sub, k_sub, dd, 13)
     nk = _indice(lam, p)
     alpha = 4 * np.pi * nk.imag / (lam * 1e-7)
+    nomes = [('E0_pico-Egap' if (k == 'E0_pico' and e0_relativo) else k) for k in keys] + ['delta_d'] + (['k_urbach', 'E_urbach'] if tem_urbach else [])
+    no_limite = parametros_no_limite(xb, lo, hi, nomes,
+                                     so_superior=('delta_d', 'k_urbach', 'k_amp', 'permissiv_fundo',
+                                                  'E0_pico-Egap'))
     return {'modelo': model, 'params': p, 'delta_d': dd, 'T_fit': T_fit,
             'n': nk.real, 'k': nk.imag, 'alpha': alpha,
-            'erros': erro_por_regiao(lam, T_fit, T_film), 'lam': lam}
+            'erros': erro_por_regiao(lam, T_fit, T_film), 'lam': lam,
+            'no_limite': no_limite,
+            '_busca': {'x': np.array(xb, float), 'lo': list(lo), 'hi': list(hi),
+                       'keys': list(keys), 'e0_rel': e0_relativo,
+                       'urbach': tem_urbach, 'base': dict(base)}}
+
+
+def _refinar_gradiente(lam, T_film, n_sub, k_sub, r, log=lambda s: None):
+    """2a etapa: libera um gradiente linear de indice na espessura (filme nao
+    homogeneo, comum em sputtering/CVD) partindo do melhor ajuste. So e adotado
+    se reduzir o RMS em pelo menos GANHO_MIN_GRAD; senao o resultado fica igual."""
+    b = r.get('_busca')
+    if not b:
+        return r
+    keys, lo, hi, base = b['keys'], b['lo'] + [-GRAD_MAX], b['hi'] + [GRAD_MAX], b['base']
+    nK = len(keys)
+
+    def unpack(x):
+        """Igual ao unpack do ajuste, com o gradiente de indice grad_n no fim de x."""
+        p = dict(base)
+        for i, k in enumerate(keys):
+            p[k] = x[i]
+        if b['e0_rel']:
+            p['E0_pico'] = p['Egap'] + p['E0_pico']
+        if b['urbach']:
+            p['k_urbach'] = x[nK + 1]; p['E_urbach'] = x[nK + 2]
+        p['grad_n'] = x[-1]
+        return p, x[nK]
+
+    ld, td, nds, kds = grade_ajuste_energia(lam, T_film, n_sub, k_sub, 150)
+
+    def resid(x):
+        """Residuos do refino com gradiente (grade em energia de 150 pontos)."""
+        p, dd = unpack(x)
+        e = _T(ld, p, nds, kds, dd, 7) - td
+        return np.where(np.isfinite(e), e, 1e6)
+
+    x0 = np.clip(np.append(b['x'], 0.0), np.array(lo) + 1e-9, np.array(hi) - 1e-9)
+    try:
+        rt = least_squares(resid, x0=x0, bounds=(lo, hi), method='trf', max_nfev=300)
+    except Exception as e:
+        log(f"  gradiente de indice: falhou ({e})")
+        return r
+    p, dd = unpack(rt.x)
+    T_fit = _T(lam, p, n_sub, k_sub, dd, 13)
+    err = erro_por_regiao(lam, T_fit, T_film)
+    if err['total'] > r['erros']['total'] * (1 - GANHO_MIN_GRAD):
+        log(f"  gradiente de indice: sem ganho (RMS {err['total']:.2f}); filme tratado como homogeneo")
+        return r
+    nk = _indice(lam, p)
+    log(f"  gradiente de indice adotado: n varia {100 * p['grad_n']:+.1f} % do topo a base; "
+        f"RMS {r['erros']['total']:.2f} -> {err['total']:.2f} %T (n, k relatados = media na espessura)")
+    out = dict(r)
+    out.update({'params_homogeneo': dict(r['params']), 'delta_d_homogeneo': r['delta_d'],
+                'erros_homogeneo': r['erros'], 'params': p, 'delta_d': dd, 'T_fit': T_fit, 'n': nk.real, 'k': nk.imag,
+                'alpha': 4 * np.pi * nk.imag / (lam * 1e-7), 'erros': err})
+    return out
 
 
 def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
@@ -296,7 +516,7 @@ def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
     n_sub = np.asarray(n_sub, float); k_sub = np.asarray(k_sub, float)
     if modelos is None:
         modelos = ['Cauchy (Transparente)', 'Tauc-Lorentz (Semicondutor)',
-                   'Wemple-DiDomenico (Físico)']
+                   'Tauc-Lorentz direto (Cristalino)', 'Wemple-DiDomenico (Físico)']
     pre = estimate_initial_params(lam, T_film, np.clip(T_film * 0 + 0.92, 0, 1))
     resultados = []
     for m in modelos:
@@ -309,6 +529,18 @@ def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
             log(f"  {m}: falhou ({e})")
     if not resultados:
         return None
+    resultados.sort(key=lambda r: r['erros']['total'])
+    # Material para a BIBLIOTECA do multicamada: o motor multicamada trata cada
+    # camada como homogenea, entao guarda-se o melhor ajuste HOMOGENEO (antes do
+    # gradiente), preferindo modelos com gap.
+    com_gap = [r for r in resultados if 'Tauc' in r['modelo']] or resultados
+    hb = min(com_gap, key=lambda r: r['erros']['total'])
+    para_bib = {'modelo': hb['modelo'], 'params': dict(hb['params']),
+                'rms': hb['erros']['total']}
+    # 2a etapa (gradiente de indice) nos modelos com gap, que definem n, k e o gap
+    for i, r in enumerate(resultados):
+        if 'Tauc' in r['modelo']:
+            resultados[i] = _refinar_gradiente(lam, T_film, n_sub, k_sub, r, log)
     resultados.sort(key=lambda r: r['erros']['total'])
     melhor = resultados[0]
 
@@ -343,10 +575,45 @@ def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
         melhor['Egap_reportado'] = float(eg) if eg else None
         melhor['egap_fonte'] = melhor['modelo'].split()[0]
 
+    # Gap optico E04 (alpha = 1e4 cm^-1), calculado do modelo COM gap. Serve de
+    # referencia independente da parametrizacao: o Egap do Tauc-Lorentz e o inicio
+    # de epsilon_2 e correlaciona com o alargamento, nao e o gap optico usual.
+    fonte = tauc if tauc is not None else melhor
+    melhor['E04'] = energia_e04(fonte['lam'], fonte['alpha'])
+    melhor['Egap_tauc'] = gap_tauc_direto(fonte['lam'], fonte['alpha'], fonte['T_fit'])
+    # Corte do substrato: acima da energia em que o substrato nu deixa passar
+    # menos de 30% (tau < 0,3) nao ha luz para medir o filme. Um gap nessa regiao
+    # NAO e determinavel por transmitancia atraves deste substrato (ex.: AlGaN
+    # rico em Al sobre vidro borossilicato, que corta em ~3,9-4,0 eV).
+    tq = _tau_sub(lam, k_sub)
+    Ec = (1239.84 / lam)[tq < 0.3]
+    melhor['E_corte_sub'] = float(Ec.min()) if Ec.size else None
+    # Criterio: o filme ja absorve forte ANTES do corte do substrato? Se alfa*d < 1 na
+    # energia do corte (filme ainda deixa passar > ~37% da luz ali), a borda do filme fica
+    # alem do que o substrato deixa medir e o gap nao e determinado.
+    melhor['gap_indeterminado'] = False
+    if melhor['E_corte_sub']:
+        lam_c = 1239.84 / melhor['E_corte_sub']
+        a_c = float(np.interp(lam_c, fonte['lam'], fonte['alpha']))
+        d_f = float(melhor['params'].get('espessura', 0.0))
+        melhor['alfa_d_no_corte'] = a_c * d_f * 1e-7
+        melhor['gap_indeterminado'] = bool(melhor['alfa_d_no_corte'] < 1.0)
+    if melhor['gap_indeterminado'] and melhor.get('no_limite'):
+        # o gap ja e reportado como nao determinavel; o aviso de limite e redundante
+        melhor['no_limite'] = [x for x in melhor['no_limite'] if not x.startswith('Egap')]
+    if melhor['gap_indeterminado']:
+        log(f"  [!] O gap esta no corte do substrato (~{melhor['E_corte_sub']:.2f} eV): o "
+            "substrato nao deixa passar luz ali, entao o gap NAO e determinavel com "
+            "este substrato (valor e limite inferior). Use quartzo/safira para medi-lo.")
     melhor['ranking'] = [(r['modelo'], r['erros']['total']) for r in resultados]
+    melhor['para_biblioteca'] = para_bib
+    if melhor.get('no_limite'):
+        log('  [!] Encostaram no limite da busca (valor imposto pela faixa, '
+            'nao medido): ' + ', '.join(melhor['no_limite']))
     log(f"Melhor modelo: {melhor['modelo']}  (RMS {melhor['erros']['total']:.2f} %T)"
         + (f" | Egap de {melhor['egap_fonte']}={melhor['Egap_reportado']:.3f}"
-           if melhor.get('Egap_reportado') else ''))
+           if melhor.get('Egap_reportado') else '')
+        + (f" | Egap Tauc direto={melhor['Egap_tauc']:.3f}" if melhor.get('Egap_tauc') else ''))
     return melhor
 
 
@@ -355,16 +622,24 @@ try:
     from PyQt5.QtCore import QObject, pyqtSignal
 
     class MotorWorker(QObject):
+        """Worker Qt do ajuste automatico de monocamada.
+
+        Roda ajustar_auto() fora da thread da interface (movido para um QThread) e
+        avisa pelos sinais: log (texto do progresso), terminado (dict do resultado)
+        e erro (mensagem + traceback).
+        """
         log = pyqtSignal(str)
         terminado = pyqtSignal(dict)
         erro = pyqtSignal(str)
 
         def __init__(self, lam, T_film, n_sub, k_sub):
+            """Guarda os dados do ajuste: lambda (nm), T do filme e n, k do substrato."""
             super().__init__()
             self.lam, self.T_film = lam, T_film
             self.n_sub, self.k_sub = n_sub, k_sub
 
         def run(self):
+            """Executa o ajuste e emite terminado ou erro. Chamado pelo QThread."""
             try:
                 # Ajuste automatico = testa varios modelos e escolhe o de menor erro.
                 r = ajustar_auto(self.lam, self.T_film, self.n_sub,

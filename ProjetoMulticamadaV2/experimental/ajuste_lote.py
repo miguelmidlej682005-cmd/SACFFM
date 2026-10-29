@@ -27,6 +27,9 @@ from experimental.ajuste_experimental import ajustar
 
 
 def rodar_lote(pasta_filmes, substrato_csv, pasta_saida='resultados_lote'):
+    """Ajusta todos os CSV de pasta_filmes contra o mesmo substrato e grava
+    um PNG por amostra e o resumo.csv em pasta_saida.
+    """
     os.makedirs(pasta_saida, exist_ok=True)
     sub_abs = os.path.abspath(substrato_csv)
 

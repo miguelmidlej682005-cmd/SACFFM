@@ -1,0 +1,29 @@
+{
+  "_ajuda": "Biblioteca de materiais para o montador de empilhamento. CALIBRADA a partir das monocamadas de referencia (GaN=S_0_60, AlGaN_Al50=S_50_60, AlGaN_Al75=S_75_60, AlGaN_Al100=S_100_60, todas de 60min). EDITAVEL: ajuste/adicione materiais. Cada material tem nome, modelo, params (constantes opticas), espessura_nm (chute) e faixa_nm [min,max] para o ajuste. Recalibre quando tiver novas monocamadas de referencia.",
+  "materiais": [
+    {
+      "nome": "GaN",
+      "modelo": "Tauc-Lorentz (Semicondutor)",
+      "params": {"permissiv_fundo": 4.4922, "A": 411.7251, "E0_pico": 3.7897, "C_alarg": 0.1747, "Egap": 3.503, "fator_plasma": 0.5083, "gama_colis": 0.6907, "k_urbach": 0.15, "E_urbach": 0.2781},
+      "espessura_nm": 262, "faixa_nm": [20, 2000]
+    },
+    {
+      "nome": "AlGaN_Al50",
+      "modelo": "Tauc-Lorentz (Semicondutor)",
+      "params": {"permissiv_fundo": 3.8192, "A": 416.4095, "E0_pico": 4.0556, "C_alarg": 0.5789, "Egap": 3.78, "fator_plasma": 0.4521, "gama_colis": 0.4729, "k_urbach": 0.1355, "E_urbach": 0.2095},
+      "espessura_nm": 346, "faixa_nm": [20, 2000]
+    },
+    {
+      "nome": "AlGaN_Al75",
+      "modelo": "Tauc-Lorentz (Semicondutor)",
+      "params": {"permissiv_fundo": 3.887, "A": 499.9957, "E0_pico": 4.0352, "C_alarg": 0.6121, "Egap": 3.887, "fator_plasma": 0.5704, "gama_colis": 0.2803, "k_urbach": 0.1155, "E_urbach": 0.2089},
+      "espessura_nm": 383, "faixa_nm": [20, 2000]
+    },
+    {
+      "nome": "AlGaN_Al100",
+      "modelo": "Tauc-Lorentz (Semicondutor)",
+      "params": {"permissiv_fundo": 3.8416, "A": 496.4663, "E0_pico": 4.1552, "C_alarg": 0.5472, "Egap": 3.9558, "fator_plasma": 0.5849, "gama_colis": 0.2406, "k_urbach": 0.15, "E_urbach": 0.1954},
+      "espessura_nm": 391, "faixa_nm": [20, 2000]
+    }
+  ]
+}

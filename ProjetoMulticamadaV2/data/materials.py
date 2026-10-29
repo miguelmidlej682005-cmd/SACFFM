@@ -1,3 +1,11 @@
+"""materials.py - Modelos de dispersao disponiveis e materiais predefinidos.
+
+MODEL_CONFIGS lista, para cada modelo, os parametros com (valor padrao, minimo,
+maximo). Esses limites viram os bounds do otimizador e os campos do editor de
+camada. MATERIAL_DB traz alguns materiais prontos para o editor de camadas da
+interface antiga. A biblioteca calibrada usada no empilhamento fica em
+data/biblioteca_materiais.json.
+"""
 # materials.py
 # FORMATO MODEL_CONFIGS: [(key, valor_padrão, mínimo, máximo), ...]
 # FORMATO MATERIAL_DB:   [(nome_ui, modelo_key, [(key, val, min, max), ...]), ...]
@@ -28,6 +36,18 @@ MODEL_CONFIGS = {
         ("Egap",            3.5,     1.0,    6.5),    # default alto, não 2.0!
         ("fator_plasma",    0.0,     0.0,    3.0),
         ("gama_colis",      0.1,     0.01,   2.0),
+    ],
+
+    "Tauc-Lorentz direto (Cristalino)": [
+        # Mesma envoltoria do Tauc-Lorentz, mas eps2 ~ (E-Eg)^(1/2) perto do gap
+        # (transicao direta em cristal: GaN, AlGaN, ZnO, GaAs, CdS...).
+        ("espessura",       500.0,   10.0,   5000.0),
+        ("permissiv_fundo", 3.0,     1.0,    10.0),
+        ("A",               50.0,    0.5,    800.0),
+        ("E0_pico",         6.0,     2.0,    15.0),
+        ("C_alarg",         1.5,     0.05,   8.0),    # a nitidez da borda fica em Gamma_borda
+        ("Egap",            3.5,     0.5,    6.5),
+        ("Gamma_borda",     0.05,    0.01,   0.30),   # alargamento da borda (cauda Eu = 2*Gamma)
     ],
 
     "Wemple-DiDomenico (Físico)": [

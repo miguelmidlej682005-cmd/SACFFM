@@ -22,21 +22,42 @@ import json
 import numpy as np
 
 from scipy.optimize import differential_evolution, least_squares
+from core.substrato import tau as _tau_sub
+from core.preprocess import grade_ajuste_energia
+from core.franjas import ng_d_franjas
 from core.physics import compute_complex_index
 
 MODELO_PADRAO = 'Tauc-Lorentz (Semicondutor)'
 REGIOES = [('borda', 350, 460), ('visivel', 460, 750), ('NIR', 750, 1100)]
 
 # --- Regularizacao da extracao de material (ancoragem na biblioteca) ---
-DELTA_EGAP = 0.30    # eV: variacao maxima permitida do Egap por camada
-SIG_EGAP = 0.15      # eV: desvio "tipico" tolerado (escala da penalidade)
-WIN_NSCALE = 0.12    # +-12% na escala de indice
-SIG_NSCALE = 0.06    # escala da penalidade do indice
+# Desvio permitido do Egap de cada camada em relacao ao material calibrado. Era +-0,30 eV:
+# como o Egap entra no Tauc-Lorentz, desloca-lo muda n no visivel via Kramers-Kronig e
+# virava uma "porta dos fundos" para mexer no indice (GaN fino do topo terminava com n~2,8).
+# A mesma receita de crescimento nao deve mudar o gap em decimos de eV.
+DELTA_EGAP = 0.10    # eV: variacao maxima permitida do Egap por camada
+SIG_EGAP = 0.05      # eV: desvio "tipico" tolerado (escala da penalidade)
+# Camada com espessura optica menor que lambda/8 (fase < pi/4) quase nao afeta o
+# espectro: seu n e seu Egap nao sao determinados pelo dado. O programa avisa.
+FRACAO_CAMADA_FINA = 1.0 / 8.0
+# Janela do fator de escala do indice de cada camada. Era +-12%, maior que a diferenca
+# entre GaN (n~2,45) e Al0,37 (n~2,20): o ajuste invertia a ordem fisica dos indices
+# (AlGaN com n maior que GaN). +-4% preserva a identidade do material calibrado.
+WIN_NSCALE = 0.04    # +-4% na escala de indice
+SIG_NSCALE = 0.02    # escala da penalidade do indice
 W_REG = 0.10         # peso global da ancoragem nos residuos do refino local
 K_MAX = 2.5          # teto fisico de k (evita alpha/k nao-fisicos no UV)
+# Restricao da espessura optica TOTAL (indice de grupo x espessura) ao valor medido no
+# espacamento das franjas (core/franjas.py, sem modelo). Impede solucoes com ordem de
+# franja errada ou com camadas gigantes cujas franjas a rugosidade "borra" (TM87/TM89
+# chegavam a 2-5 um com receita de ~0,5-1,3 um). Tolerancia de 8%: o estimador concorda
+# com o modelo em +1 a +4% nas monocamadas.
+TOL_NGD = 0.08
+W_NGD = 1.0e-4
 
 
 def caminho_biblioteca():
+    """Caminho do JSON da biblioteca de materiais (data/biblioteca_materiais.json)."""
     return os.path.join(os.path.dirname(__file__), '..', 'data', 'biblioteca_materiais.json')
 
 
@@ -50,6 +71,7 @@ def carregar_biblioteca(path=None):
 
 
 def erro_por_regiao(lam, T_fit, T_exp):
+    """RMS em %T por regiao espectral (borda, visivel, NIR) e total."""
     out = {}
     for nome, a, b in REGIOES:
         m = (lam >= a) & (lam < b)
@@ -58,32 +80,73 @@ def erro_por_regiao(lam, T_fit, T_exp):
     return out
 
 
+_CACHE_DIRETO = {}
+_N_EG_TAB = 41
+
+
+def _nk_direto_tab(lam, model, p, egap):
+    """Modelo direto: o Kramers-Kronig e numerico (mais caro). Na extracao por
+    camada so o Egap varia (+-DELTA_EGAP); tabela-se n+ik numa grade de Egap
+    para este material e esta grade de lam, e interpola-se linearmente."""
+    eg0 = float(p['Egap'])
+    chave = (model, tuple(sorted((k, round(float(v), 10)) for k, v in p.items()
+                                 if k != 'Egap' and not k.startswith('_'))),
+             round(eg0, 10), lam.size, float(lam[0]), float(lam[-1]))
+    tab = _CACHE_DIRETO.get(chave)
+    if tab is None:
+        if len(_CACHE_DIRETO) > 64:
+            _CACHE_DIRETO.clear()
+        egs = np.linspace(eg0 - DELTA_EGAP, eg0 + DELTA_EGAP, _N_EG_TAB)
+        tab = (egs, np.array([compute_complex_index(lam, model, dict(p, Egap=e)) for e in egs]))
+        _CACHE_DIRETO[chave] = tab
+    egs, nks = tab
+    t = (float(np.clip(egap, egs[0], egs[-1])) - egs[0]) / (egs[1] - egs[0])
+    i = min(int(t), len(egs) - 2); f = t - i
+    return nks[i] * (1 - f) + nks[i + 1] * f
+
+
 def _indice(lam, mat, n_scale=1.0, egap=None):
     """Indice complexo da camada. Se 'egap' for dado, sobrescreve o Egap do
     material (desloca a borda de absorcao) — usado na extracao por camada."""
     p = dict(mat['params'])
     model = mat.get('modelo', MODELO_PADRAO)
-    if egap is not None and 'Egap' in p:
-        p['Egap'] = float(egap)
-    nk = compute_complex_index(lam, model, p)
+    lam = np.asarray(lam, float)
+    if 'direto' in model and egap is not None and 'Egap' in p \
+            and abs(float(egap) - float(p['Egap'])) <= DELTA_EGAP + 1e-9:
+        nk = _nk_direto_tab(lam, model, p, egap)
+    else:
+        if egap is not None and 'Egap' in p:
+            p['Egap'] = float(egap)
+        nk = compute_complex_index(lam, model, p)
     ku = p.get('k_urbach', 0.0)
     if ku and ku > 0 and 'Tauc' in model and 'Egap' in p:
         E = 1239.84 / (lam + 1e-9)
         Eu = max(p.get('E_urbach', 0.1), 0.02)
         # Broadening SIMETRICO da borda (ver motor_ajuste): decai dos dois lados
         # de Egap e no UV, mantendo alpha fisico sem o fundo espurio ~1/lam.
-        tail = ku * np.exp(-np.abs(E - p['Egap']) / Eu)
+        # Cauda SUAVE em torno de Eg: ku/cosh((E-Eg)/Eu). A forma anterior,
+        # ku*exp(-|E-Eg|/Eu), tem quina (derivada descontinua) em Eg e gerava um
+        # 'bico' artificial em T, k e alfa logo abaixo do gap. Mesma amplitude em Eg,
+        # mesmo decaimento exponencial dos dois lados longe de Eg.
+        # (Mudanca F) Cauda MONOTONA: sigmoide ku/(1+exp(-(E-Eg)/Eu)). Abaixo do gap
+        # decai como ku*exp((E-Eg)/Eu) (Urbach); acima satura em ku. A forma
+        # ku/cosh(...) tinha maximo EM Eg e, somada ao inicio lento (E-Eg)^2 do T-L,
+        # criava um 'calombo' em k/alfa logo acima do gap (visto no S_100_30).
+        tail = ku / (1.0 + np.exp(-np.clip((E - p['Egap']) / Eu, -50, 50)))
         nk = nk.real + 1j * (nk.imag + tail)
     return nk.real * n_scale + 1j * np.clip(nk.imag, 0.0, K_MAX)
 
 
-def _tmm_once(lam, mats, ds, scs, egs, n_sub, k_sub):
+def _tmm_once(lam, mats, ds, scs, egs, n_sub, k_sub, ncs=None):
+    """ncs: indices complexos ja calculados (um por camada); o indice nao depende
+    da espessura, entao _tmm calcula uma vez e reaproveita na media de rugosidade."""
     n0 = 1.0
+    if ncs is None:
+        ncs = [_indice(lam, mat, sc, eg) for mat, sc, eg in zip(mats, scs, egs)]
     ns = n_sub + 1j * k_sub
     M11 = np.ones_like(lam, dtype=complex); M12 = 0j * lam
     M21 = 0j * lam; M22 = np.ones_like(lam, dtype=complex)
-    for mat, d, sc, eg in zip(mats, ds, scs, egs):
-        nc = _indice(lam, mat, sc, eg)
+    for nc, d in zip(ncs, ds):
         nc = np.where(np.abs(nc) < 1e-9, 1e-9 + 0j, nc)
         phi = 2 * np.pi * nc * d / lam
         phi = phi.real + 1j * np.clip(phi.imag, None, 50.0)
@@ -101,9 +164,12 @@ def _tmm_once(lam, mats, ds, scs, egs, n_sub, k_sub):
     T_fs = np.abs(2 * n0 / den) ** 2 * np.real(ns) / n0
     R_fs = np.abs((n0 * B - C) / den) ** 2
     R_sa = np.abs((ns - 1) / (ns + 1)) ** 2
-    dd = 1 - R_fs * R_sa
+    # substrato espesso, incoerente e ABSORVENTE: tau = transmitancia interna
+    # (ver core/substrato.py). tau = 1 reproduz a formula antiga.
+    tq = _tau_sub(lam, k_sub)
+    dd = 1 - R_fs * R_sa * tq ** 2
     dd = np.where(np.abs(dd) < 1e-9, 1e-9, dd)
-    return np.nan_to_num(T_fs * (1 - R_sa) / dd)
+    return np.nan_to_num(T_fs * tq * (1 - R_sa) / dd)
 
 
 def _tmm(lam, mats, ds, scs, egs, n_sub, k_sub, sigma=0.0, npts=9):
@@ -111,13 +177,14 @@ def _tmm(lam, mats, ds, scs, egs, n_sub, k_sub, sigma=0.0, npts=9):
     espessura: media gaussiana de T sobre uma variacao fracionaria +-sigma das
     espessuras. Amortece as franjas de forma lambda-dependente (forte no UV,
     fraca no IR) — a assinatura fisica de interface rugosa. sigma=0 -> ideal."""
+    ncs = [_indice(lam, mat, sc, eg) for mat, sc, eg in zip(mats, scs, egs)]
     if sigma < 1e-4:
-        return _tmm_once(lam, mats, ds, scs, egs, n_sub, k_sub)
+        return _tmm_once(lam, mats, ds, scs, egs, n_sub, k_sub, ncs)
     offs = np.linspace(-2 * sigma, 2 * sigma, npts)
     w = np.exp(-(offs / sigma) ** 2 / 2); w = w / w.sum()
     T = np.zeros_like(lam)
     for o, wi in zip(offs, w):
-        T = T + wi * _tmm_once(lam, mats, [d * (1 + o) for d in ds], scs, egs, n_sub, k_sub)
+        T = T + wi * _tmm_once(lam, mats, [d * (1 + o) for d in ds], scs, egs, n_sub, k_sub, ncs)
     return T
 
 
@@ -150,11 +217,11 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     lo += [0.0]; hi += [0.06]   # RUGOSIDADE sigma (nao-uniformidade fracionaria, 0-6%)
     x0 = list(d0) + [1.0] * nL + (list(eg_ref) if extrair_material else []) + [0.0]
 
-    step = max(1, len(lam) // 120)
-    ld, td = lam[::step], T_film[::step]
-    nds, kds = n_sub[::step], k_sub[::step]
+    # grade do ajuste uniforme em ENERGIA (ver core/preprocess.py)
+    ld, td, nds, kds = grade_ajuste_energia(lam, T_film, n_sub, k_sub, 120)
 
     def unpack(x):
+        """Separa x em espessuras, escalas de indice, Egaps (se extraidos) e rugosidade sigma."""
         sig = float(x[-1])
         ds = list(x[:nL]); scs = list(x[nL:2 * nL])
         egs = list(x[2 * nL:3 * nL]) if extrair_material else [None] * nL
@@ -167,14 +234,35 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
             r += [(e - er) / SIG_EGAP for e, er in zip(egs, eg_ref)]
         return W_REG * np.array(r)
 
+    # Espessura optica total (n_g*d) medida nas franjas, sem modelo
+    ngd_fr, lam0, n_ext = ng_d_franjas(lam, T_film, _tau_sub(lam, k_sub))
+    if ngd_fr:
+        log(f"Franjas: n_g*d total = {ngd_fr:.0f} nm ({n_ext} extremos, lambda0={lam0:.0f} nm)"
+            " -> usado como restricao da espessura optica total")
+    lam3 = np.array([lam0 - 3.0, lam0, lam0 + 3.0]) if ngd_fr else None
+
+    def desvio_ngd(ds, scs, egs):
+        """Desvio normalizado entre a espessura optica do modelo, soma de n_g*d das
+        camadas em lambda0 (n_g por diferenca finita de +-3 nm), e o n_g*d medido
+        nas franjas. Vale 1 quando o desvio chega a TOL_NGD.
+        """
+        if not ngd_fr:
+            return 0.0
+        tot = 0.0
+        for mat, d, sc, eg in zip(mats, ds, scs, egs):
+            n3 = _indice(lam3, mat, sc, eg).real
+            tot += d * (n3[1] - lam0 * (n3[2] - n3[0]) / 6.0)
+        return (tot - ngd_fr) / (TOL_NGD * ngd_fr)
+
     def obj(x):
+        """Funcao da busca global: MSE + ancoragem na biblioteca + restricao de n_g*d."""
         ds, scs, egs, sig = unpack(x)
         T = _tmm(ld, mats, ds, scs, egs, nds, kds, sig, npts=7)
         if not np.all(np.isfinite(T)):
             return 1e9
         mse = float(np.mean((T - td) ** 2))
         pen = float(np.mean(penalidades(scs, egs) ** 2)) * 1e-3
-        return mse + pen
+        return mse + pen + W_NGD * desvio_ngd(ds, scs, egs) ** 2
 
     log(f"Ajustando {nL} camada(s) — "
         + ("extraindo n/Egap/espessura (ancorado)" if extrair_material
@@ -194,11 +282,15 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
             res = _rr
 
     def resid(x):
+        """Residuos do refino local: erro de T, penalidades de ancoragem e, quando ha
+        franjas, o termo de n_g*d (escalado para pesar como na funcao obj).
+        """
         ds, scs, egs, sig = unpack(x)
         T = _tmm(ld, mats, ds, scs, egs, nds, kds, sig, npts=7)
         e = T - td
         e = np.where(np.isfinite(e), e, 1e6)
-        return np.concatenate([e, penalidades(scs, egs)])
+        extra = [np.sqrt(W_NGD * len(td)) * desvio_ngd(ds, scs, egs)] if ngd_fr else []
+        return np.concatenate([e, penalidades(scs, egs), extra])
 
     try:
         rt = least_squares(resid, x0=res.x, bounds=(lo, hi), method='trf',
@@ -229,7 +321,21 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     log("Empilhamento: " + " | ".join(f"{m['nome']}={d:.0f}nm(Eg={g:.2f})"
                                        for m, d, g in zip(mats, ds, egaps))
         + f"  | rugosidade={sigma * 100:.1f}%  | RMS total={erros['total']:.1f}%T")
-    return {'espessuras': ds, 'n_scale': scs, 'egaps': egaps, 'T_fit': T_fit,
+    _dv = desvio_ngd(ds, scs, egs) if ngd_fr else None
+    _lr = 600.0
+    camada_fina = []
+    for (nome_c, n_c, k_c), d_c in zip(camadas_nk, ds):
+        n_r = float(np.interp(_lr, lam, n_c))
+        camada_fina.append(bool(n_r * d_c < FRACAO_CAMADA_FINA * _lr))
+    for i_c, fino in enumerate(camada_fina):
+        if fino:
+            no_limite[i_c] = True
+            log(f"  [!] Camada {i_c + 1} ({mats[i_c]['nome']}, {ds[i_c]:.0f} nm) e fina demais para o "
+                "espectro determinar seu indice e gap (espessura optica < lambda/8).")
+    _tq = _tau_sub(lam, k_sub); _Ec = (1239.84 / lam)[_tq < 0.3]
+    return {'E_corte_sub': (float(_Ec.min()) if _Ec.size else None),
+            'camada_fina': camada_fina, 'ngd_franjas': ngd_fr, 'ngd_desvio_pct': (None if _dv is None else _dv * TOL_NGD * 100),
+            'espessuras': ds, 'n_scale': scs, 'egaps': egaps, 'T_fit': T_fit,
             'erros': erros, 'materiais': [m['nome'] for m in mats],
             'egaps_ref': list(eg_ref), 'no_limite': no_limite,
             'extraido': bool(extrair_material),
@@ -265,11 +371,19 @@ try:
     from PyQt5.QtCore import QObject, pyqtSignal
 
     class MulticamadaWorker(QObject):
+        """Worker Qt do ajuste de empilhamento.
+
+        Roda ajustar_multicamada_melhor() fora da thread da interface e emite log,
+        terminado (dict do resultado) ou erro (mensagem + traceback).
+        """
         log = pyqtSignal(str)
         terminado = pyqtSignal(dict)
         erro = pyqtSignal(str)
 
         def __init__(self, lam, T_film, n_sub, k_sub, camadas, extrair_material=True):
+            """camadas: lista de materiais da biblioteca na ordem topo -> substrato.
+            extrair_material=True tambem ajusta indice e Egap de cada camada (ancorados).
+            """
             super().__init__()
             self.lam, self.T_film = lam, T_film
             self.n_sub, self.k_sub = n_sub, k_sub
@@ -277,6 +391,7 @@ try:
             self.extrair_material = extrair_material
 
         def run(self):
+            """Executa o ajuste e emite terminado ou erro. Chamado pelo QThread."""
             try:
                 r = ajustar_multicamada_melhor(self.lam, self.T_film, self.n_sub,
                                                self.k_sub, self.camadas,
