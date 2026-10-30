@@ -20,7 +20,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-AZUL = (15, 42, 74)
+AZUL = (31, 58, 95)        # #1F3A5F, azul do LPP (o mesmo da ajuda e do guia)
 AZUL_CLARO = (40, 86, 140)
 BRANCO = (255, 255, 255)
 CINZA = (90, 104, 122)
