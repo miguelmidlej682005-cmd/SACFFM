@@ -244,7 +244,7 @@ class Analisador(QMainWindow):
         gb3 = QGroupBox('4. Ajuste')
         g3 = QVBoxLayout(gb3)
         self.btn_fit = QPushButton('AJUSTAR')
-        self.btn_fit.setStyleSheet('font-weight:bold; padding:8px;')
+        self.btn_fit.setStyleSheet('padding:8px;')
         self.btn_fit.clicked.connect(self.iniciar_ajuste)
         self.lbl_status = QLabel('pronto')
         self.lbl_status.setStyleSheet('color:#555;')
