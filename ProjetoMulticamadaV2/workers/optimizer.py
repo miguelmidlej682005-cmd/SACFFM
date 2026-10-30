@@ -150,6 +150,9 @@ class OptimizationWorker(QObject):
 
             if n_free == 0:
                 self.log.emit("⚠ Nenhum parâmetro livre! Destrave parâmetros ou mude a fase.")
+                # avisa o fim mesmo assim, senao a interface fica esperando para sempre
+                self.finished.emit({'final_layers': self.layers, 'T_sim': None,
+                                    'mse': float('nan')})
                 return
 
             # ---- Evolução Diferencial Global ----

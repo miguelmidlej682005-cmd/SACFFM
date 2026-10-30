@@ -307,8 +307,13 @@ class MapaErroDialog(QDialog):
         """Desenha o mapa 2D (com minimo do grid e ponto ajustado), os cortes 1D
         nas laterais e um texto que ajuda a interpretar o resultado.
         """
-        self.dados = dados
         X, Y, Z, (xs, cx), (ys, cy) = dados
+        if not np.isfinite(Z).any():
+            self.btn_run.setEnabled(True)
+            self.lbl_info.setText('Nenhum ponto da faixa escolhida pode ser calculado. '
+                                  'Use "Faixas automaticas" ou estreite a faixa.')
+            return
+        self.dados = dados
         px = self.cx.currentData(); py = self.cy.currentData()
         lblx = self.rotulo[px]; lbly = self.rotulo[py]
         vx0 = float(self.params[px]); vy0 = float(self.params[py])
@@ -354,7 +359,10 @@ class MapaErroDialog(QDialog):
             return
         path, _ = QFileDialog.getSaveFileName(self, 'Salvar figura', 'mapa_erro.png', 'PNG (*.png)')
         if path:
-            self.fig.savefig(path, dpi=150, bbox_inches='tight')
+            try:
+                self.fig.savefig(path, dpi=150, bbox_inches='tight')
+            except Exception as e:
+                QMessageBox.critical(self, 'Erro', f'Nao foi possivel salvar o arquivo (ele esta aberto em outro programa, como o Excel, ou a pasta nao permite gravar?):\n{e}')
 
     def export_csv(self):
         """Salva o grid como tabela de tres colunas: X, Y, RMS."""
@@ -366,4 +374,7 @@ class MapaErroDialog(QDialog):
         X, Y, Z, _, _ = self.dados
         dados = np.column_stack([X.ravel(), Y.ravel(), Z.ravel()])
         cab = f'{self.cx.currentData()},{self.cy.currentData()},RMS_{self.combo_met.currentData()}'
-        np.savetxt(path, dados, delimiter=',', header=cab, comments='')
+        try:
+            np.savetxt(path, dados, delimiter=',', header=cab, comments='')
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Nao foi possivel salvar o arquivo (ele esta aberto em outro programa, como o Excel, ou a pasta nao permite gravar?):\n{e}')
