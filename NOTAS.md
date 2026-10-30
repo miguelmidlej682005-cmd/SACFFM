@@ -60,6 +60,12 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-10-30 — Correcao da reflexao na face de tras + incerteza por parametro + testes
+- Correcao no modelo direto (`core/motor_ajuste.py`, `core/motor_multicamada.py`, `core/physics.py`, `core/substrato.py`): a reflexao de volta pela face de tras do substrato usava a refletancia da pilha vista do AR; o certo e a vista do SUBSTRATO (difere quando o filme absorve). Erro de ate 0,28 %T perto da borda. Agora bate com o pacote independente `tmm` em 1e-15. Monocamadas sem mudanca; empilhamentos mudaram no maximo 0,01 no RMS e 3 nm na espessura.
+- Busca global da monocamada com 3 sementes por modelo (`N_SEMENTES`).
+- Novo `core/incerteza.py`: covariancia e SVD do Jacobiano no ponto de ajuste; incerteza de d, n(633) e Egap de Tauc (monocamada) e das espessuras (empilhamento), escritas no log.
+- Novos `testes/` (pytest, 8 testes: casos analiticos, comparacao com tmm e Kramers-Kronig) e `verificacao/` (scripts das analises do artigo).
+
 ### 2026-10-29 — Mapa de erro funciona em EMPILHAMENTO e em qualquer modelo + 2 bugs da GUI
 Bug relatado pelo Miguel: com amostra multicamada, depois do ajuste, "Mapa de Erro" respondia
 "Rode o AJUSTE AUTOMATICO primeiro". Causa: `abrir_mapa_erro` so aceitava resultado de

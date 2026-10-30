@@ -187,6 +187,11 @@ def transfer_matrix_multilayer(wavelengths_nm, layer_list, n_sub, k_sub):
     M12 = np.zeros_like(wavelengths_nm, dtype=complex)
     M21 = np.zeros_like(wavelengths_nm, dtype=complex)
     M22 = np.ones_like(wavelengths_nm, dtype=complex)
+    # produto na ordem inversa (pilha vista do substrato), para a reflexao de volta
+    P11 = np.ones_like(wavelengths_nm, dtype=complex)
+    P12 = np.zeros_like(wavelengths_nm, dtype=complex)
+    P21 = np.zeros_like(wavelengths_nm, dtype=complex)
+    P22 = np.ones_like(wavelengths_nm, dtype=complex)
     
     for layer in layer_list:
         model = layer['model']
@@ -214,6 +219,8 @@ def transfer_matrix_multilayer(wavelengths_nm, layer_list, n_sub, k_sub):
         new_M22 = M21 * m12 + M22 * m22
         
         M11, M12, M21, M22 = new_M11, new_M12, new_M21, new_M22
+        P11, P12, P21, P22 = (m11 * P11 + m12 * P21, m11 * P12 + m12 * P22,
+                              m21 * P11 + m22 * P21, m21 * P12 + m22 * P22)
 
     ns_complex = n_sub + 1j * k_sub
 
@@ -227,12 +234,20 @@ def transfer_matrix_multilayer(wavelengths_nm, layer_list, n_sub, k_sub):
     den = np.where(np.abs(den) < 1e-15, 1e-15, den)
     t_sys = 2 * n0 / den
     T_film_sub = np.abs(t_sys)**2 * np.real(ns_complex) / n0
-    r_sys = (n0 * B - C) / den
-    R_film_sub = np.abs(r_sys)**2
+    # refletancia da pilha vista do SUBSTRATO (a luz refletida na face de tras
+    # volta por esse lado; difere da vista do ar quando o filme absorve)
+    Bp = P11 + P12 * n0
+    Cp = P21 + P22 * n0
+    dp = ns_complex * Bp + Cp
+    dp = np.where(np.abs(dp) < 1e-15, 1e-15, dp)
+    R_sub_film = np.abs((ns_complex * Bp - Cp) / dp)**2
     R_sub_air = np.abs((ns_complex - 1)/(ns_complex + 1))**2
+    # substrato espesso, incoerente e absorvente (tau = transmitancia interna)
+    from core.substrato import tau as _tau_sub
+    tq = _tau_sub(wavelengths_nm, k_sub)
     #denominador da reflexão interna
-    den_final = 1 - R_film_sub * R_sub_air
+    den_final = 1 - R_sub_film * R_sub_air * tq ** 2
     den_final = np.where(np.abs(den_final) < 1e-9, 1e-9, den_final)
-    T_final = (T_film_sub * (1 - R_sub_air)) / den_final
+    T_final = (T_film_sub * tq * (1 - R_sub_air)) / den_final
     #garante que não retorna NaNs
     return np.nan_to_num(T_final, nan=0.0, posinf=0.0, neginf=0.0)

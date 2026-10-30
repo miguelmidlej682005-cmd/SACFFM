@@ -63,6 +63,9 @@ EG_ACIMA_DIRETO = 0.35
 # E0 = Egap + dE0, com dE0 nesta faixa (eV).
 DE0_MIN, DE0_MAX = 0.3, 8.0
 
+# Sementes da busca global por modelo (o melhor refino e mantido).
+N_SEMENTES = 3
+
 # Folga relativa para considerar que um parametro "encostou" no limite da busca.
 TOL_LIMITE = 0.01
 
@@ -185,6 +188,9 @@ def _T(lam, p, n_sub, k_sub, delta_d=0.0, n_pontos=9):
         """
         M11 = np.ones_like(lam, complex); M12 = np.zeros_like(M11)
         M21 = np.zeros_like(M11); M22 = np.ones_like(M11)
+        # P = produto na ordem inversa: pilha vista do substrato
+        P11 = np.ones_like(lam, complex); P12 = np.zeros_like(M11)
+        P21 = np.zeros_like(M11); P22 = np.ones_like(M11)
         for f in fat:
             nc = nc0.real * f + 1j * nc0.imag
             phi = 2 * np.pi * nc * (d / N) / lam
@@ -193,13 +199,21 @@ def _T(lam, p, n_sub, k_sub, delta_d=0.0, n_pontos=9):
             a, b, cc, dd_ = c, -1j * s / nc, -1j * nc * s, c
             M11, M12, M21, M22 = (M11 * a + M12 * cc, M11 * b + M12 * dd_,
                                   M21 * a + M22 * cc, M21 * b + M22 * dd_)
+            P11, P12, P21, P22 = (a * P11 + b * P21, a * P12 + b * P22,
+                                  cc * P11 + dd_ * P21, cc * P12 + dd_ * P22)
         B = M11 + M12 * ns
         C = M21 + M22 * ns
         den = n0 * B + C
         den = np.where(np.abs(den) < 1e-15, 1e-15, den)
         T_fs = np.abs(2 * n0 / den) ** 2 * np.real(ns) / n0
-        R_fs = np.abs((n0 * B - C) / den) ** 2
-        dd = 1 - R_fs * R_sa * tq ** 2
+        # reflexao de volta na face de tras: refletancia da pilha vista do
+        # SUBSTRATO (R_sf), diferente de R_fs quando o filme absorve
+        Bp = P11 + P12 * n0
+        Cp = P21 + P22 * n0
+        dp = ns * Bp + Cp
+        dp = np.where(np.abs(dp) < 1e-15, 1e-15, dp)
+        R_sf = np.abs((ns * Bp - Cp) / dp) ** 2
+        dd = 1 - R_sf * R_sa * tq ** 2
         dd = np.where(np.abs(dd) < 1e-9, 1e-9, dd)
         return np.nan_to_num(T_fs * tq * (1 - R_sa) / dd)
 
@@ -406,8 +420,12 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
         # penalizacao suave de k (Occam) -> evita pico de alpha exagerado
         return float(np.mean((T - td) ** 2)) + W_K * float(np.mean(_indice(ld, p).imag ** 2))
 
-    res = differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=25,
-                                 popsize=12, seed=1, polish=False, tol=1e-8)
+    # MULTI-SEMENTE: a busca global roda com N_SEMENTES sementes. Com uma so, uma
+    # mudanca de 0,2 %T no modelo direto (correcao da reflexao na face de tras) fez o
+    # Tauc-Lorentz de uma das 10 amostras cair num minimo local (RMS 1,69 contra 0,71).
+    buscas = [differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=25,
+                                     popsize=12, seed=sd, polish=False, tol=1e-8)
+              for sd in range(1, N_SEMENTES + 1)]
 
     def resid(x):
         """Residuos do refino local; valores nao finitos viram 1e6 para o TRF fugir deles."""
@@ -427,8 +445,12 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
         except Exception:
             return x0, float(np.mean(resid(x0) ** 2))
 
-    # refino local a partir da busca global
-    xb, best = refina(res.x)
+    # refino local a partir de cada busca global; fica o melhor
+    xb, best = None, np.inf
+    for b_ in buscas:
+        cand, m = refina(b_.x)
+        if m < best:
+            xb, best, res = cand, m, b_
     # MULTI-START em espessura: evita erro de ordem de franja (d cai num
     # multiplo errado). Semeia o refino em varios d ao longo da faixa e mantem
     # o de menor erro — as franjas so casam na espessura correta.
@@ -605,6 +627,16 @@ def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
         log(f"  [!] O gap esta no corte do substrato (~{melhor['E_corte_sub']:.2f} eV): o "
             "substrato nao deixa passar luz ali, entao o gap NAO e determinavel com "
             "este substrato (valor e limite inferior). Use quartzo/safira para medi-lo.")
+    # Incerteza estatistica pelo Jacobiano no ponto final (core/incerteza.py)
+    try:
+        from core.incerteza import analisar_mono, resumo_mono
+        inc = analisar_mono(lam, T_film, n_sub, k_sub, melhor)
+        melhor['incerteza'] = {k: inc[k] for k in ('nomes', 'x', 'sd', 'corr', 'inflacao',
+                                                   'deriv', 'sd_deriv', 'S')}
+        for linha in resumo_mono(inc):
+            log(linha)
+    except Exception as e:
+        log(f"  incerteza: nao calculada ({e})")
     melhor['ranking'] = [(r['modelo'], r['erros']['total']) for r in resultados]
     melhor['para_biblioteca'] = para_bib
     if melhor.get('no_limite'):

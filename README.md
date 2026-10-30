@@ -27,7 +27,7 @@ Prof. Douglas Leite. Validado em filmes de GaN e AlGaN crescidos por
 - **Física:** matriz de transferência (Abelès/Macleod), substrato espesso,
   incoerente e absorvente, cauda de Urbach, não-uniformidade de espessura e
   gradiente de índice opcional.
-- **Diagnóstico:** erro RMS por região (borda, visível, NIR), aviso de
+- **Diagnóstico:** incerteza de cada parâmetro (covariância do Jacobiano), erro RMS por região (borda, visível, NIR), aviso de
   parâmetro no limite da busca, trechos em que n/k/α são extrapolação e corte
   do substrato (gap não determinável).
 - **Ferramentas:** mapa de erro 2D com cortes 1D, laboratório virtual
@@ -50,6 +50,17 @@ Uso básico: **Carregar filme** (CSV com λ em nm ou E em eV e %T), **Carregar
 substrato** (espectro do substrato nu), marcar **Amostra desconhecida** (ou
 montar o empilhamento) e clicar em **Ajustar**.
 
+## Testes
+
+```bash
+cd ProjetoMulticamadaV2
+pip install pytest tmm
+python -m pytest testes
+```
+
+Os testes conferem o modelo direto em casos analíticos, contra o pacote
+independente `tmm` e o Kramers-Kronig numérico contra a forma fechada.
+
 ## Estrutura do código
 
 ```
@@ -62,6 +73,7 @@ ProjetoMulticamadaV2/
 │   ├── motor_ajuste.py      ajuste automático de monocamada
 │   ├── motor_multicamada.py ajuste de empilhamento
 │   ├── pre_analysis.py      pré-análise de Swanepoel (chute inicial)
+│   ├── incerteza.py         incerteza por parâmetro (Jacobiano)
 │   ├── franjas.py           espessura óptica pelas franjas
 │   ├── substrato.py         substrato incoerente e absorvente
 │   ├── preprocess.py        reamostragem em energia
@@ -76,6 +88,8 @@ ProjetoMulticamadaV2/
 │   ├── layer_editor.py      editor de camada
 │   └── ...                  janelas da interface antiga
 ├── workers/optimizer.py     otimizadores da interface antiga
+├── testes/                  testes automaticos (python -m pytest testes)
+├── verificacao/             scripts das analises de validacao do artigo
 └── experimental/            testes de modelos (não usados pela interface)
 ```
 

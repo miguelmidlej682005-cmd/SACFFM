@@ -146,6 +146,9 @@ def _tmm_once(lam, mats, ds, scs, egs, n_sub, k_sub, ncs=None):
     ns = n_sub + 1j * k_sub
     M11 = np.ones_like(lam, dtype=complex); M12 = 0j * lam
     M21 = 0j * lam; M22 = np.ones_like(lam, dtype=complex)
+    # P = M_N ... M_1: pilha vista do substrato (reflexao de volta na face de tras)
+    P11 = np.ones_like(lam, dtype=complex); P12 = 0j * lam
+    P21 = 0j * lam; P22 = np.ones_like(lam, dtype=complex)
     for nc, d in zip(ncs, ds):
         nc = np.where(np.abs(nc) < 1e-9, 1e-9 + 0j, nc)
         phi = 2 * np.pi * nc * d / lam
@@ -157,17 +160,30 @@ def _tmm_once(lam, mats, ds, scs, egs, n_sub, k_sub, ncs=None):
             M21 * c + M22 * (-1j * nc * s),
             M21 * (-1j * s / nc) + M22 * c,
         )
+        P11, P12, P21, P22 = (
+            c * P11 + (-1j * s / nc) * P21,
+            c * P12 + (-1j * s / nc) * P22,
+            (-1j * nc * s) * P11 + c * P21,
+            (-1j * nc * s) * P12 + c * P22,
+        )
     B = M11 + M12 * ns
     C = M21 + M22 * ns
     den = n0 * B + C
     den = np.where(np.abs(den) < 1e-15, 1e-15, den)
     T_fs = np.abs(2 * n0 / den) ** 2 * np.real(ns) / n0
-    R_fs = np.abs((n0 * B - C) / den) ** 2
+    # A luz refletida na face de tras volta a pilha pelo lado do SUBSTRATO. Com
+    # filme absorvente essa refletancia (R_sf) difere da vista do ar (R_fs); usar
+    # R_fs dava erro de ate 0,2 %T perto da borda (verificado contra o pacote tmm).
+    Bp = P11 + P12 * n0
+    Cp = P21 + P22 * n0
+    dp = ns * Bp + Cp
+    dp = np.where(np.abs(dp) < 1e-15, 1e-15, dp)
+    R_sf = np.abs((ns * Bp - Cp) / dp) ** 2
     R_sa = np.abs((ns - 1) / (ns + 1)) ** 2
     # substrato espesso, incoerente e ABSORVENTE: tau = transmitancia interna
     # (ver core/substrato.py). tau = 1 reproduz a formula antiga.
     tq = _tau_sub(lam, k_sub)
-    dd = 1 - R_fs * R_sa * tq ** 2
+    dd = 1 - R_sf * R_sa * tq ** 2
     dd = np.where(np.abs(dd) < 1e-9, 1e-9, dd)
     return np.nan_to_num(T_fs * tq * (1 - R_sa) / dd)
 
@@ -345,6 +361,20 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
             'mats': [dict(m) for m in mats]}
 
 
+def _incerteza(lam, T_film, n_sub, k_sub, r, log):
+    """Incerteza estatistica pelo Jacobiano (core/incerteza.py), com a ancoragem."""
+    try:
+        from core.incerteza import analisar_multi, resumo_multi
+        inc = analisar_multi(np.asarray(lam, float), np.asarray(T_film, float),
+                             np.asarray(n_sub, float), np.asarray(k_sub, float), r)
+        r['incerteza'] = {k: inc[k] for k in ('nomes', 'x', 'sd', 'corr', 'inflacao',
+                                              'd_tot', 'sd_tot', 'v_mole_d')}
+        for linha in resumo_multi(inc, len(r['espessuras'])):
+            log(linha)
+    except Exception as e:
+        log(f"  incerteza: nao calculada ({e})")
+
+
 def ajustar_multicamada_melhor(lam, T_film, n_sub, k_sub, camadas,
                                extrair_material=True, log=lambda s: None):
     """Modo padrao: EXTRAI n/Egap/espessura por camada (ancorado).
@@ -355,6 +385,7 @@ def ajustar_multicamada_melhor(lam, T_film, n_sub, k_sub, camadas,
         r = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
                                 extrair_material=True, log=log)
         r['ajuste_indice'] = True
+        _incerteza(lam, T_film, n_sub, k_sub, r, log)
         return r
     log('Testando SEM ajuste fino de indice...')
     r_sem = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
@@ -365,6 +396,7 @@ def ajustar_multicamada_melhor(lam, T_film, n_sub, k_sub, camadas,
     usa_com = r_com['erros']['total'] <= r_sem['erros']['total']
     melhor = r_com if usa_com else r_sem
     melhor['ajuste_indice'] = usa_com
+    _incerteza(lam, T_film, n_sub, k_sub, melhor, log)
     return melhor
 
 

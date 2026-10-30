@@ -2,3 +2,7 @@ numpy
 scipy
 matplotlib
 PyQt5
+
+# opcionais, so para os testes (python -m pytest testes):
+# pytest
+# tmm

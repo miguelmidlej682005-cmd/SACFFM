@@ -14,7 +14,8 @@ Agora:
   - a perda medida (corte no UV e queda no NIR) vira transmitancia interna tau,
     guardada como k_sub equivalente para uma lamina de espessura SUB_ESPESSURA_NM:
         tau = exp(-4*pi*k_sub*D/lambda)
-  - os motores usam  T = T_fs * tau * (1 - R_sa) / (1 - R_fs * R_sa * tau^2).
+  - os motores usam  T = T_fs * tau * (1 - R_sa) / (1 - R_sf * R_sa * tau^2),
+    com R_sf a refletancia da pilha vista do substrato.
 Onde tau ~ 0 o vidro nao deixa passar luz: o modelo da T ~ 0 independentemente
 do filme, e esses pontos deixam de influenciar os parametros do filme.
 """
