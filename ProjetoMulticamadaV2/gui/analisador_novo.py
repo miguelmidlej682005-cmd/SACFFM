@@ -14,13 +14,13 @@ Rode a partir da raiz do projeto:  python analisador.py
 import os
 import numpy as np
 
-from PyQt5.QtCore import QThread, Qt
+from PyQt5.QtCore import QThread, Qt, QTimer, QElapsedTimer
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
     QPushButton, QGroupBox, QComboBox, QDoubleSpinBox, QRadioButton,
     QButtonGroup, QTextEdit, QFileDialog, QMessageBox, QFrame, QSizePolicy,
     QMenu, QListWidget, QListWidgetItem, QAbstractItemView, QScrollArea,
-    QCheckBox, QSplitter,
+    QCheckBox, QSplitter, QProgressBar,
 )
 from PyQt5.QtCore import Qt
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
@@ -43,86 +43,8 @@ from data.materials import MODEL_CONFIGS
 from core.motor_multicamada import carregar_biblioteca, MulticamadaWorker
 
 
-def carregar_csv(path, coluna=1):
-    """Le espectro (coluna x, coluna %T) de forma robusta.
-
-    Aceita: cabecalho de texto ou sem cabecalho; delimitador , ; TAB ou espaco;
-    virgula OU ponto como decimal; coluna x em COMPRIMENTO DE ONDA (nm) ou em
-    ENERGIA (eV) - detecta e converte eV->nm. Usa as duas primeiras colunas
-    numericas (x, %T); colunas extras (ex.: substrato no arquivo de multicamada)
-    sao ignoradas aqui.
-    """
-    linhas = open(path, encoding='utf-8', errors='ignore').readlines()
-    delim, ini = ',', 0
-    for i, ln in enumerate(linhas):
-        s = ln.strip()
-        if not s:
-            continue
-        for d in [',', '\t', ';', ' ']:
-            p = s.split(d)
-            if len(p) < 2:
-                continue
-            try:
-                float(p[0].replace(',', '.'))
-                delim, ini = d, i
-                break
-            except ValueError:
-                continue
-        else:
-            continue
-        break
-    xs, ys = [], []
-    for ln in linhas[ini:]:
-        s = ln.strip()
-        if not s:
-            continue
-        p = s.split(delim) if delim != ' ' else s.split()
-        if len(p) < 2:
-            continue
-        try:
-            xv = float(p[0].replace(',', '.'))
-            yv = float(p[coluna].replace(',', '.'))
-            xs.append(xv); ys.append(yv)
-        except (ValueError, IndexError):
-            continue
-    if not xs:
-        return np.zeros((0, 2))
-    d = np.column_stack([xs, ys])
-    d = d[np.isfinite(d[:, 0]) & np.isfinite(d[:, 1])]
-    # coluna x em energia (eV, valores ~1-6) em vez de nm (~200-1100)? converte.
-    if len(d) and np.nanmax(d[:, 0]) < 50:
-        d[:, 0] = 1239.84 / d[:, 0]
-    return d[d[:, 0].argsort()]
-
-
-MIN_PONTOS = 20
-
-
-def validar_espectro(d, nome):
-    """Confere se o arquivo lido e um espectro utilizavel.
-
-    Retorna (ok, msg, em_fracao). ok=False: arquivo recusado (msg diz por que).
-    ok=True com msg: avisos (dados estranhos, mas aceitos). em_fracao=True: a
-    transmitancia parece estar em 0-1 em vez de 0-100 %."""
-    n = 0 if d is None else len(d)
-    if n < MIN_PONTOS or np.ptp(d[:, 0]) <= 0:
-        return False, (f'"{nome}" nao tem um espectro valido: so {n} linhas com dois '
-                       'numeros foram encontradas. O arquivo precisa de duas colunas '
-                       'numericas: comprimento de onda (nm) ou energia (eV), e '
-                       'transmitancia (%).'), False
-    T = d[:, 1]
-    avisos = []
-    if np.mean(T < 0) > 0.05:
-        avisos.append('mais de 5% dos pontos tem transmitancia negativa')
-    if np.nanmax(T) > 120:
-        avisos.append('ha transmitancias acima de 120%')
-    return True, '; '.join(avisos), bool(np.nanmax(T) <= 1.5)
-
-
-def n_substrato_medido(T_frac):
-    """n de lâmina (2 superfícies, sem absorção): n = (1+sqrt(1-T²))/T."""
-    T = np.clip(T_frac, 0.02, 0.999)
-    return np.clip((1.0 + np.sqrt(np.clip(1 - T ** 2, 0.0, None))) / T, 1.0, 4.0)
+from core.idioma import idioma, tr
+from core.leitura import carregar_csv, validar_espectro, n_substrato_medido, MIN_PONTOS  # noqa: F401
 
 
 VISTAS = ['Transmitancia', 'Indice (n, k)', 'Absorcao (alfa)', 'Residuo por regiao']
@@ -326,7 +248,17 @@ class Analisador(QMainWindow):
         self.btn_fit.clicked.connect(self.iniciar_ajuste)
         self.lbl_status = QLabel('pronto')
         self.lbl_status.setStyleSheet('color:#555;')
+        # barra de progresso: so aparece durante o ajuste
+        self.barra = QProgressBar()
+        self.barra.setRange(0, 100)
+        self.barra.setTextVisible(True)
+        self.barra.hide()
+        self._relogio = QElapsedTimer()
+        self._timer_barra = QTimer(self)
+        self._timer_barra.setInterval(1000)
+        self._timer_barra.timeout.connect(self._atualizar_barra)
         g3.addWidget(self.btn_fit)
+        g3.addWidget(self.barra)
         g3.addWidget(self.lbl_status)
         v.addWidget(gb3)
 
@@ -388,10 +320,27 @@ class Analisador(QMainWindow):
         menu.addAction('Ajuda (guia de uso)', self.abrir_ajuda)
         self.btn_tools.setMenu(menu)
         g6.addWidget(self.btn_tools)
+        hlang = QHBoxLayout()
+        hlang.addWidget(QLabel('Idioma / Language'))
+        self.combo_lang = QComboBox()
+        self.combo_lang.addItem('English', 'en')
+        self.combo_lang.addItem('Português', 'pt')
+        self.combo_lang.setCurrentIndex(0 if idioma() == 'en' else 1)
+        self.combo_lang.currentIndexChanged.connect(self._mudar_idioma)
+        hlang.addWidget(self.combo_lang, 1)
+        g6.addLayout(hlang)
         v.addWidget(gb6)
 
         v.addStretch()
         return painel
+
+    def _mudar_idioma(self, _i):
+        """Salva o idioma escolhido; vale a partir da proxima abertura."""
+        from gui.idioma_qt import salvar_idioma
+        salvar_idioma(self.combo_lang.currentData())
+        QMessageBox.information(self, 'SACFFM',
+                                'O idioma muda na proxima vez que o programa for aberto.\n'
+                                'The language changes the next time the program is opened.')
 
     def _painel_direito(self):
         """Constroi o seletor de visualizacao e a area do grafico com barra de ferramentas."""
@@ -453,6 +402,8 @@ class Analisador(QMainWindow):
         """Le o espectro do filme. Se o arquivo tiver uma 3a coluna (formato das
         multicamadas: x, filme, substrato), usa essa coluna como substrato nu.
         """
+        if not self._confirmar_troca('outro filme'):
+            return
         path, _ = QFileDialog.getOpenFileName(self, 'Abrir filme', '', 'CSV (*.csv *.txt)')
         if not path:
             return
@@ -497,6 +448,8 @@ class Analisador(QMainWindow):
 
     def carregar_substrato(self):
         """Le o espectro do substrato nu e marca a opcao 'substrato medido'."""
+        if not self._confirmar_troca('outro substrato'):
+            return
         path, _ = QFileDialog.getOpenFileName(self, 'Abrir substrato', '', 'CSV (*.csv *.txt)')
         if not path:
             return
@@ -530,8 +483,7 @@ class Analisador(QMainWindow):
         if self.data_film is None:
             QMessageBox.warning(self, 'Atencao', 'Carregue um filme primeiro.')
             return
-        if self.thread is not None and self.thread.isRunning():
-            QMessageBox.information(self, 'Aguarde', 'Ja existe um ajuste em andamento.')
+        if self._aguarde_ajuste('Um novo ajuste'):
             return
         lam = self.data_film[:, 0]
         T_film = self.data_film[:, 1] / 100.0
@@ -552,8 +504,8 @@ class Analisador(QMainWindow):
                     'mais) e nao da para interromper depois de iniciado.\n\nContinuar?') \
                     != QMessageBox.Yes:
                 return
-        self.btn_fit.setEnabled(False)
         self._descartar_ajuste = False
+        self._travar_durante_ajuste(True)
         self.thread = QThread()
         if camadas:
             self.lbl_status.setText(f'ajustando empilhamento ({len(camadas)} camadas)...')
@@ -565,15 +517,17 @@ class Analisador(QMainWindow):
             self.worker.terminado.connect(self._ajuste_ok)
         self.worker.moveToThread(self.thread)
         self.worker.log.connect(self.log)
+        self.worker.progresso.connect(self.barra.setValue)
         self.worker.erro.connect(self._ajuste_erro)
         self.thread.started.connect(self.worker.run)
         self.thread.start()
 
     def _toggle_desconhecida(self, checado):
         """Com 'Amostra desconhecida' marcada, desabilita a montagem do empilhamento."""
+        livre = not checado and not self.ajuste_em_andamento()
         for w in (self.combo_mat, self.btn_addc, self.lista_cam,
                   self.btn_remc, self.btn_clrc):
-            w.setEnabled(not checado)
+            w.setEnabled(livre)
 
     def _camadas_stack(self):
         """Camadas do empilhamento na ordem da lista (topo -> substrato)."""
@@ -663,11 +617,86 @@ class Analisador(QMainWindow):
         self.desenhar()
 
     def _finalizar_thread(self):
-        """Encerra a thread do ajuste e reabilita o botao."""
+        """Encerra a thread do ajuste e libera a interface (botao, empilhamento,
+        substrato e barra de progresso)."""
         if self.thread is not None:
             self.thread.quit()
             self.thread.wait()
-        self.btn_fit.setEnabled(True)
+        self._travar_durante_ajuste(False)
+
+    # ── Interface durante o ajuste ──────────────────────────────────────
+    def ajuste_em_andamento(self):
+        """True enquanto um ajuste (automatico, empilhamento ou manual) roda."""
+        return self.thread is not None and self.thread.isRunning()
+
+    def _aguarde_ajuste(self, acao):
+        """Se houver ajuste rodando, avisa que a acao fica para depois e
+        retorna True (quem chamou para). Sem ajuste, retorna False."""
+        if not self.ajuste_em_andamento():
+            return False
+        QMessageBox.information(
+            self, 'Aguarde',
+            f'{acao} so pode ser feito depois que o ajuste em andamento terminar.\n\n'
+            'Acompanhe pela barra de progresso no painel "4. Ajuste" e tente de novo '
+            'quando ela sumir.')
+        return True
+
+    def _confirmar_troca(self, o_que):
+        """Antes de carregar filme ou substrato com um ajuste rodando, pergunta
+        se o usuario quer mesmo trocar (o ajuste atual sera descartado)."""
+        if not self.ajuste_em_andamento():
+            return True
+        return QMessageBox.question(
+            self, 'Ajuste em andamento',
+            f'Ha um ajuste em andamento. Se carregar {o_que} agora, o resultado '
+            'desse ajuste sera descartado quando ele terminar.\n\n'
+            'Carregar mesmo assim?',
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+    def _travar_durante_ajuste(self, rodando, indeterminado=False):
+        """Liga (rodando=True) ou desliga o modo 'ajustando': texto do botao,
+        barra de progresso com o tempo decorrido e os controles que mudariam o
+        ajuste (substrato e empilhamento), que ficam travados ate o fim."""
+        self.btn_fit.setEnabled(not rodando)
+        self.btn_fit.setText('AJUSTANDO...' if rodando else 'AJUSTAR')
+        for w in (self.rb_vidro, self.rb_medido, self.spin_nsub, self.chk_desconhecida):
+            w.setEnabled(not rodando)
+        if rodando:
+            for w in (self.combo_mat, self.btn_addc, self.lista_cam,
+                      self.btn_remc, self.btn_clrc):
+                w.setEnabled(False)
+            # sem progresso medido (ajuste manual): barra 'ocupada' que corre
+            self.barra.setRange(0, 0 if indeterminado else 100)
+            self.barra.setValue(0)
+            self.barra.setFormat('%p%')
+            self.barra.show()
+            self._relogio.start()
+            self._timer_barra.start()
+        else:
+            self._toggle_desconhecida(self.chk_desconhecida.isChecked())
+            self._timer_barra.stop()
+            self.barra.hide()
+
+    def _atualizar_barra(self):
+        """A cada segundo, mostra o tempo decorrido do ajuste dentro da barra."""
+        seg = self._relogio.elapsed() // 1000
+        tempo = f'{seg // 60}:{seg % 60:02d}'
+        if self.barra.maximum() == 0:
+            self.barra.setFormat(tr('ajustando... ') + tempo)
+        else:
+            self.barra.setFormat(f'%p%  ({tempo})')
+
+    def closeEvent(self, ev):
+        """Fechar no meio de um ajuste pede confirmacao (o ajuste se perde)."""
+        if self.ajuste_em_andamento() and QMessageBox.question(
+                self, 'Ajuste em andamento',
+                'Ha um ajuste em andamento e ele sera perdido se a janela for '
+                'fechada.\n\nFechar mesmo assim?',
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            ev.ignore()
+            return
+        self._descartar_ajuste = True
+        ev.accept()
 
     def _ajuste_ok(self, r):
         """Mostra o resultado da monocamada e guarda a camada do modelo vencedor
@@ -697,6 +726,8 @@ class Analisador(QMainWindow):
         from core.motor_multicamada import caminho_biblioteca
         r = self.resultado or {}
         pb = r.get('para_biblioteca')
+        if self._aguarde_ajuste('Salvar na biblioteca'):
+            return
         if not pb:
             QMessageBox.warning(self, 'Biblioteca', 'Faca primeiro o ajuste de uma monocamada.')
             return
@@ -852,6 +883,9 @@ class Analisador(QMainWindow):
     # ── Ferramentas avancadas ───────────────────────────────────────────
     def abrir_editor_camada(self):
         """Abre o editor de camada para configurar modelo e travas do ajuste manual."""
+        # o fim do ajuste troca o modelo pelo vencedor: configurar agora se perderia
+        if self._aguarde_ajuste('Configurar o modelo'):
+            return
         atual = self.layers[0] if self.layers else None
         try:
             dlg = LayerEditorDialog(self, layer_data=atual)
@@ -871,8 +905,7 @@ class Analisador(QMainWindow):
             QMessageBox.information(self, 'Info',
                 'Configure um modelo antes (Outras ferramentas -> Configurar modelo / travar parametros).')
             return
-        if self.thread is not None and self.thread.isRunning():
-            QMessageBox.information(self, 'Aguarde', 'Ja existe um ajuste em andamento.')
+        if self._aguarde_ajuste('O ajuste manual'):
             return
         lam = self.data_film[:, 0]
         T_film = self.data_film[:, 1] / 100.0
@@ -889,7 +922,7 @@ class Analisador(QMainWindow):
             return
         self._descartar_ajuste = False
         weight = np.ones_like(lam)
-        self.btn_fit.setEnabled(False)
+        self._travar_durante_ajuste(True, indeterminado=True)
         self.lbl_status.setText('ajuste manual...')
         self.thread = QThread()
         self.worker = OptimizationWorker(T_film, lam, (n_sub, k_sub), self.layers, weight, frozen)
@@ -933,6 +966,8 @@ class Analisador(QMainWindow):
     def abrir_mapa_erro(self):
         """Abre o Mapa de Erro em torno do ultimo ajuste, de monocamada (qualquer
         modelo) ou de empilhamento (com o simulador de _mapa_empilhamento)."""
+        if self._aguarde_ajuste('O mapa de erro'):
+            return
         r = self.resultado
         if r is None or self.data_film is None:
             QMessageBox.information(self, 'Info',
@@ -1098,6 +1133,8 @@ class Analisador(QMainWindow):
         """Exporta lambda, T experimental e ajustada e n, k, alfa (monocamada) ou
         n e k de cada camada (empilhamento).
         """
+        if self._aguarde_ajuste('Exportar os dados'):
+            return
         if self.resultado is None:
             QMessageBox.information(self, 'Info', 'Rode um ajuste antes de exportar.')
             return
@@ -1124,6 +1161,17 @@ class Analisador(QMainWindow):
             QMessageBox.critical(self, 'Erro', f'Nao foi possivel salvar o arquivo (ele esta aberto em outro programa, como o Excel, ou a pasta nao permite gravar?):\n{e}')
             return
         self.log(f'Dados exportados: {os.path.basename(path)}')
+        # resumo com parametros, avisos e incerteza (o mesmo JSON da linha de comando)
+        try:
+            import json
+            from core.saida import para_json, resumo_mono, resumo_empilhamento
+            res = resumo_mono(r) if 'n' in r else resumo_empilhamento(r)
+            pj = os.path.splitext(path)[0] + '_resumo.json'
+            with open(pj, 'w', encoding='utf-8') as f:
+                json.dump(res, f, default=para_json, indent=2, ensure_ascii=False)
+            self.log(f'Resumo com incerteza exportado: {os.path.basename(pj)}')
+        except Exception as e:
+            self.log(f'Resumo JSON nao exportado ({e})')
 
     def exportar_png(self):
         """Salva o grafico atual em PNG ou PDF."""

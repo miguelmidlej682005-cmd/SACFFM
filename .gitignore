@@ -32,3 +32,6 @@ data/Downloads/
 *.mkv
 *.mp4
 *.avi
+
+# saidas temporarias do robo de testes de estresse
+ProjetoMulticamadaV2/testes/estresse/tmp_*/

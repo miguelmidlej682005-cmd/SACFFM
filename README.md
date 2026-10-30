@@ -48,7 +48,21 @@ No Windows também dá para abrir com dois cliques em `abrir_SACFFM.bat`.
 
 Uso básico: **Carregar filme** (CSV com λ em nm ou E em eV e %T), **Carregar
 substrato** (espectro do substrato nu), marcar **Amostra desconhecida** (ou
-montar o empilhamento) e clicar em **Ajustar**.
+montar o empilhamento) e clicar em **Ajustar**. Durante o ajuste uma barra mostra o
+progresso e o tempo decorrido; o que mudaria o ajuste fica travado até ele terminar.
+
+A interface abre em inglês; o português fica em **7. Avançado > Idioma / Language**
+(vale na próxima abertura) ou com a variável `SACFFM_LANG=pt`.
+
+### Linha de comando
+
+```bash
+python cli.py materials                                   # lista a biblioteca
+python cli.py fit filme.csv --substrate vidro.csv --out resultado.json --curves curvas.csv
+python cli.py stack TM79.csv --layers GaN Al0.07 --out resultado.json
+```
+
+A saída é um JSON com os parâmetros, o erro por região, os avisos e a incerteza 1σ.
 
 ## Testes
 
@@ -59,7 +73,15 @@ python -m pytest testes
 ```
 
 Os testes conferem o modelo direto em casos analíticos, contra o pacote
-independente `tmm` e o Kramers-Kronig numérico contra a forma fechada.
+independente `tmm` e o Kramers-Kronig numérico contra a forma fechada, além da
+leitura de arquivos, da tradução e da linha de comando.
+
+O robô de `testes/estresse/robo.py` usa a interface de verdade (sem tela) e clica em
+tudo, inclusive durante um ajuste:
+
+```bash
+QT_QPA_PLATFORM=offscreen python testes/estresse/robo.py . forcar_simultaneo saida.json
+```
 
 ## Estrutura do código
 
@@ -68,12 +90,16 @@ ProjetoMulticamadaV2/
 ├── analisador.py            ponto de entrada da interface atual
 ├── main.py                  atalho para analisador.py
 ├── main_antigo.py           interface antiga (mantida para consulta)
+├── cli.py                   linha de comando (ajuste sem interface, saída em JSON)
 ├── core/                    física e motores de ajuste (sem interface)
 │   ├── physics.py           modelos de dispersão e matriz de transferência
 │   ├── motor_ajuste.py      ajuste automático de monocamada
 │   ├── motor_multicamada.py ajuste de empilhamento
 │   ├── pre_analysis.py      pré-análise de Swanepoel (chute inicial)
 │   ├── incerteza.py         incerteza por parâmetro (Jacobiano)
+│   ├── leitura.py           leitura e validação dos arquivos de espectro
+│   ├── saida.py             resumo em JSON (linha de comando e exportação)
+│   ├── idioma.py            tabela de tradução português/inglês
 │   ├── franjas.py           espessura óptica pelas franjas
 │   ├── substrato.py         substrato incoerente e absorvente
 │   ├── preprocess.py        reamostragem em energia
@@ -86,6 +112,7 @@ ProjetoMulticamadaV2/
 │   ├── mapa_erro.py         mapa de erro
 │   ├── simulator.py         laboratório virtual
 │   ├── layer_editor.py      editor de camada
+│   ├── idioma_qt.py         aplica a tradução aos textos da tela
 │   └── ...                  janelas da interface antiga
 ├── workers/optimizer.py     otimizadores da interface antiga
 ├── testes/                  testes automaticos (python -m pytest testes)

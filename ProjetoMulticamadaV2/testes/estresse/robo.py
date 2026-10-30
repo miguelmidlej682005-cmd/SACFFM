@@ -30,6 +30,7 @@ VIDRO = os.path.join(MONO, 'vidro.csv')
 
 from PyQt5 import QtWidgets
 from PyQt5.QtWidgets import QApplication, QMessageBox, QFileDialog, QInputDialog
+from PyQt5.QtGui import QCloseEvent
 
 app = QApplication(sys.argv)
 
@@ -59,8 +60,12 @@ def _msg(tipo):
     def f(parent, titulo, texto, *a, **k):
         registro['mensagens'].append({'passo': _passo[0], 'tipo': tipo,
                                       'titulo': titulo, 'texto': str(texto)[:400]})
-        return QMessageBox.Yes if tipo == 'question' else QMessageBox.Ok
+        return resposta_pergunta[0] if tipo == 'question' else QMessageBox.Ok
     return staticmethod(f)
+
+
+# o que o "usuario" responde nas perguntas Sim/Nao (os cenarios podem trocar)
+resposta_pergunta = [QMessageBox.Yes]
 
 
 for _t in ('information', 'warning', 'critical', 'question'):
@@ -225,6 +230,7 @@ def mapa(res=20, fechar_cedo=False, exportar=True):
 def exportar(nome):
     passo('exportar csv/png ' + nome)
     fila_salvar.append(os.path.join(TMP, nome + '.csv')); w.btn_csv.click()
+    fila_salvar.clear()   # exportar recusado (ajuste rodando) nao consome o nome
     fila_salvar.append(os.path.join(TMP, nome + '.png')); w.btn_png.click()
     app.processEvents()
 
@@ -419,6 +425,181 @@ def c_fechar_durante_ajuste():
     for _ in range(40):
         app.processEvents(); time.sleep(0.05)
     gc.collect()
+
+
+def _mexer_em_tudo(rotulo):
+    """Usa todas as funcoes da janela enquanto o ajuste roda, como um usuario
+    (clicando: botao desabilitado nao faz nada). Confere que a barra de
+    progresso aparece, que os controles do ajuste ficam travados e que cada
+    acao sem sentido durante o ajuste da um aviso em vez de agir."""
+    ativo = not ocioso()
+    checar(ativo, f'{rotulo}: o ajuste ainda esta rodando quando as acoes comecam')
+    checar(w.barra.isVisible() or not w.isVisible(), f'{rotulo}: barra de progresso visivel durante o ajuste')
+    checar(not w.barra.isHidden(), f'{rotulo}: barra de progresso ligada durante o ajuste')
+    checar(w.btn_fit.text() != 'AJUSTAR' and not w.btn_fit.isEnabled(),
+           f'{rotulo}: botao mostra que esta ajustando ({w.btn_fit.text()})')
+    travados = [x for x in ('rb_vidro', 'rb_medido', 'spin_nsub', 'chk_desconhecida',
+                            'combo_mat', 'btn_addc', 'lista_cam', 'btn_remc', 'btn_clrc')
+                if getattr(w, x).isEnabled()]
+    checar(not travados, f'{rotulo}: controles do ajuste travados (abertos: {travados})')
+    cfg0 = [ly.get('ui_name') for ly in w.layers]
+    stack0 = w._camadas_stack(); desc0 = w.chk_desconhecida.isChecked()
+    n0 = len(registro['mensagens'])
+    esperados = 0
+    passo(f'{rotulo}: AJUSTAR de novo (duas vezes)')
+    w.btn_fit.click(); w.iniciar_ajuste(); app.processEvents(); esperados += 1
+    passo(f'{rotulo}: configurar modelo')
+    w.abrir_editor_camada(); app.processEvents(); esperados += 1
+    passo(f'{rotulo}: ajuste manual')
+    w.ajuste_manual(); app.processEvents(); esperados += 1
+    passo(f'{rotulo}: mapa de erro')
+    acao_mapa[0] = lambda dlg: dlg.spin_res.setValue(20)
+    w.abrir_mapa_erro(); app.processEvents(); esperados += 1
+    passo(f'{rotulo}: exportar e biblioteca')
+    exportar(rotulo.replace(' ', '_')); esperados += 1
+    w.salvar_na_biblioteca(); app.processEvents(); esperados += 1
+    passo(f'{rotulo}: clicar no empilhamento e no substrato')
+    w.chk_desconhecida.click()
+    w.combo_mat.setCurrentIndex(0); w.btn_addc.click(); w.btn_clrc.click(); w.btn_remc.click()
+    w.rb_vidro.click(); w.rb_medido.click()
+    for i in range(4):
+        w.combo_vista.setCurrentIndex(i); app.processEvents()
+    w.btn_todos.toggle(); w.btn_todos.toggle()
+    checar(not ocioso(), f'{rotulo}: o ajuste ainda rodava ao fim dos cliques')
+    checar(w._camadas_stack() == stack0 and w.chk_desconhecida.isChecked() == desc0,
+           f'{rotulo}: empilhamento nao mudou durante o ajuste')
+    msgs = registro['mensagens'][n0:]
+    aguarde = [x for x in msgs if x['titulo'] == 'Aguarde']
+    checar(len(aguarde) == esperados,
+           f'{rotulo}: {len(aguarde)} avisos "Aguarde" para {esperados} acoes bloqueadas')
+    registro['checagens'].append({'passo': _passo[0], 'ok': True,
+                                  'txt': f'{rotulo}: {len(msgs)} mensagens durante o ajuste: '
+                                         + ' || '.join(f"{x['titulo']}: {x['texto'][:90]}" for x in msgs)})
+    checar([ly.get('ui_name') for ly in w.layers] == cfg0,
+           f'{rotulo}: o modelo configurado nao foi alterado durante o ajuste')
+    passo(f'{rotulo}: laboratorio virtual e ajuda (liberados durante o ajuste)')
+    w.abrir_lab_virtual(); w.abrir_ajuda(); app.processEvents()
+    return cfg0
+
+
+def c_tudo_durante_ajuste():
+    """Clica em todas as funcoes enquanto um ajuste (mono e empilhamento) roda."""
+    abrir_filme(m('S_50_60')); abrir_sub(VIDRO)
+    ajustar('primeiro ajuste, para haver resultado')
+    passo('AJUSTAR de novo e mexer em tudo durante')
+    w.btn_fit.click()
+    for _ in range(10):
+        app.processEvents(); time.sleep(0.05)
+    _mexer_em_tudo('mono')
+    esperar_ajuste()
+    for _ in range(20):
+        app.processEvents(); time.sleep(0.05)
+    coerente('mono depois de mexer em tudo')
+    _livre('mono')
+    passo('empilhamento: AJUSTAR TM80 e mexer em tudo durante')
+    w.chk_desconhecida.setChecked(True)
+    abrir_filme(tm('TM80'))
+    montar_stack(['GaN (S_0_60)', 'Al0.37Ga0.63N (S_75_30)'])
+    w.btn_fit.click()
+    for _ in range(10):
+        app.processEvents(); time.sleep(0.05)
+    _mexer_em_tudo('empilhamento')
+    passo('trocar de filme durante o empilhamento')
+    abrir_filme(m('S_0_60')); abrir_sub(VIDRO)
+    esperar_ajuste()
+    for _ in range(20):
+        app.processEvents(); time.sleep(0.05)
+    coerente('depois do empilhamento descartado')
+    _livre('empilhamento')
+    passo('ajuste final normal, deve funcionar')
+    w.chk_desconhecida.setChecked(True)
+    ajustar('final')
+    todas_vistas('final')
+
+
+def _livre(rotulo):
+    """Depois do ajuste: botao, barra e controles voltam ao normal."""
+    checar(w.btn_fit.isEnabled() and w.btn_fit.text() == 'AJUSTAR', f'AJUSTAR ativo no fim ({rotulo})')
+    checar(w.barra.isHidden(), f'barra de progresso escondida no fim ({rotulo})')
+    checar(w.rb_vidro.isEnabled() and w.chk_desconhecida.isEnabled(),
+           f'substrato e tipo de amostra liberados no fim ({rotulo})')
+    checar(w.btn_addc.isEnabled() == (not w.chk_desconhecida.isChecked()),
+           f'empilhamento liberado conforme a opcao "desconhecida" ({rotulo})')
+
+
+def c_forcar_simultaneo():
+    """Forca a interface: varias acoes seguidas sem esperar, troca de amostra
+    no meio do ajuste de outra, responde Nao e Sim nas perguntas, tenta fechar
+    a janela, e confere a barra de progresso andando."""
+    abrir_filme(m('S_50_60')); abrir_sub(VIDRO)
+    passo('AJUSTAR e acompanhar a barra')
+    w.btn_fit.click()
+    vals = []
+    t0 = time.time()
+    while not ocioso() and time.time() - t0 < 900:
+        app.processEvents(); time.sleep(0.2)
+        vals.append(w.barra.value())
+        if len(vals) == 15:
+            passo('durante o ajuste: carregar outra amostra e responder NAO')
+            resposta_pergunta[0] = QMessageBox.No
+            n0 = len(registro['mensagens'])
+            abrir_filme(m('S_0_60'))
+            checar(w.lbl_film.text().startswith('S_50_60'), 'respondendo Nao, o filme nao muda')
+            checar(len(fila_abrir) == 1, 'respondendo Nao, nem abre a escolha de arquivo')
+            fila_abrir.clear()
+            abrir_sub(VIDRO); fila_abrir.clear()
+            passo('durante o ajuste: tentar fechar a janela e responder NAO')
+            ev = QCloseEvent(); w.closeEvent(ev)
+            checar(not ev.isAccepted(), 'respondendo Nao, a janela nao fecha')
+            m_ = [x['titulo'] for x in registro['mensagens'][n0:]]
+            checar(m_.count('Ajuste em andamento') == 3, f'tres perguntas de confirmacao ({m_})')
+            resposta_pergunta[0] = QMessageBox.Yes
+            passo('durante o ajuste: 20 cliques seguidos em tudo')
+            for _ in range(20):
+                w.btn_fit.click(); w.iniciar_ajuste(); w.ajuste_manual(); w.abrir_editor_camada()
+                w.abrir_mapa_erro(); w.exportar_csv(); w.salvar_na_biblioteca()
+                w.btn_addc.click(); w.chk_desconhecida.click(); w.rb_medido.click()
+            app.processEvents()
+            checar(w.thread.isRunning(), 'o ajuste segue rodando depois dos cliques')
+    checar(ocioso(), 'ajuste terminou')
+    for _ in range(20):
+        app.processEvents(); time.sleep(0.05)
+    sobe = all(b >= a for a, b in zip(vals, vals[1:]) if a >= 0 and b >= 0)
+    checar(sobe, 'a barra de progresso so anda para frente')
+    checar(max(vals) > 30, f'a barra chega longe antes do fim (max {max(vals)}%)')
+    checar(w.lbl_film.text().startswith('S_50_60'), 'o filme continua o mesmo')
+    coerente('apos forcar')
+    _livre('apos forcar')
+    passo('AJUSTAR e trocar de amostra no meio respondendo SIM')
+    w.btn_fit.click()
+    for _ in range(20):
+        app.processEvents(); time.sleep(0.05)
+    abrir_filme(m('S_0_60')); abrir_sub(VIDRO)
+    checar(w.lbl_film.text().startswith('S_0_60'), 'respondendo Sim, o filme muda')
+    checar(w.resultado is None, 'o resultado antigo sai da tela')
+    esperar_ajuste()
+    for _ in range(20):
+        app.processEvents(); time.sleep(0.05)
+    checar(w.resultado is None, 'o ajuste da amostra anterior foi descartado')
+    _livre('apos descartar')
+    passo('ajuste manual: barra ocupada e avisos')
+    ajustar('para o manual')
+    w.ajuste_manual()
+    app.processEvents()
+    checar(not w.barra.isHidden() and w.barra.maximum() == 0, 'manual: barra ocupada (sem porcentagem)')
+    n0 = len(registro['mensagens'])
+    w.abrir_editor_camada(); w.iniciar_ajuste()
+    checar(sum(x['titulo'] == 'Aguarde' for x in registro['mensagens'][n0:]) == 2,
+           'manual: editor e AJUSTAR avisam para aguardar')
+    esperar_ajuste()
+    for _ in range(20):
+        app.processEvents(); time.sleep(0.05)
+    _livre('depois do manual')
+    passo('ajuste final normal')
+    r = ajustar('final')
+    if r:
+        d = r['params'].get('espessura')
+        checar(d is not None and abs(d - 252) < 3, f'S_0_60 continua dando ~252 nm ({d})')
 
 
 def c_manual_bordas():

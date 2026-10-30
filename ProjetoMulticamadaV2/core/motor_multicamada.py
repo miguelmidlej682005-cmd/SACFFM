@@ -206,7 +206,7 @@ def _tmm(lam, mats, ds, scs, egs, n_sub, k_sub, sigma=0.0, npts=9):
 
 def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
                         ajustar_indice=True, extrair_material=True,
-                        log=lambda s: None):
+                        log=lambda s: None, progresso=lambda f: None):
     """Ajusta um empilhamento conhecido.
 
     camadas: lista (topo->substrato) de dicts:
@@ -291,8 +291,13 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     res = None
     _melhor_fun = float('inf')
     for _sd in range(1, 6):
+        # avisa a barra a cada geracao (nao altera a busca); refino fica com os 10% finais
+        def _cb(xk, convergence=None, _sd=_sd, _g=[0]):
+            _g[0] += 1
+            progresso(0.9 * ((_sd - 1) + min(_g[0] / maxit, 1.0)) / 5)
         _rr = differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=maxit,
-                                     popsize=18, seed=_sd, polish=False, tol=1e-9)
+                                     popsize=18, seed=_sd, polish=False, tol=1e-9,
+                                     callback=_cb)
         if _rr.fun < _melhor_fun:
             _melhor_fun = _rr.fun
             res = _rr
@@ -376,27 +381,33 @@ def _incerteza(lam, T_film, n_sub, k_sub, r, log):
 
 
 def ajustar_multicamada_melhor(lam, T_film, n_sub, k_sub, camadas,
-                               extrair_material=True, log=lambda s: None):
+                               extrair_material=True, log=lambda s: None,
+                               progresso=lambda f: None):
     """Modo padrao: EXTRAI n/Egap/espessura por camada (ancorado).
 
     Se extrair_material=False, cai no modo antigo e testa COM e SEM o ajuste
     fino de indice, escolhendo o de menor erro."""
     if extrair_material:
         r = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
-                                extrair_material=True, log=log)
+                                extrair_material=True, log=log,
+                                progresso=lambda f: progresso(0.95 * f))
         r['ajuste_indice'] = True
         _incerteza(lam, T_film, n_sub, k_sub, r, log)
+        progresso(1.0)
         return r
     log('Testando SEM ajuste fino de indice...')
     r_sem = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
-                                ajustar_indice=False, extrair_material=False, log=log)
+                                ajustar_indice=False, extrair_material=False, log=log,
+                                progresso=lambda f: progresso(0.47 * f))
     log('Testando COM ajuste fino de indice...')
     r_com = ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
-                                ajustar_indice=True, extrair_material=False, log=log)
+                                ajustar_indice=True, extrair_material=False, log=log,
+                                progresso=lambda f: progresso(0.47 + 0.48 * f))
     usa_com = r_com['erros']['total'] <= r_sem['erros']['total']
     melhor = r_com if usa_com else r_sem
     melhor['ajuste_indice'] = usa_com
     _incerteza(lam, T_film, n_sub, k_sub, melhor, log)
+    progresso(1.0)
     return melhor
 
 
@@ -411,6 +422,7 @@ try:
         terminado (dict do resultado) ou erro (mensagem + traceback).
         """
         log = pyqtSignal(str)
+        progresso = pyqtSignal(int)     # 0-100 %
         terminado = pyqtSignal(dict)
         erro = pyqtSignal(str)
 
@@ -430,7 +442,8 @@ try:
                 r = ajustar_multicamada_melhor(self.lam, self.T_film, self.n_sub,
                                                self.k_sub, self.camadas,
                                                extrair_material=self.extrair_material,
-                                               log=self.log.emit)
+                                               log=self.log.emit,
+                                               progresso=lambda f: self.progresso.emit(int(round(100 * f))))
                 self.terminado.emit(r)
             except Exception as e:
                 import traceback

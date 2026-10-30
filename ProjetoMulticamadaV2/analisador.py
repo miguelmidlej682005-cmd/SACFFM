@@ -14,7 +14,6 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont, QGuiApplication
 from PyQt5.QtWidgets import QApplication
-from gui.analisador_novo import Analisador
 
 
 def _excecao_sem_fechar(tipo, valor, tb):
@@ -33,11 +32,11 @@ def _excecao_sem_fechar(tipo, valor, tb):
 
 
 def main():
+    """Cria o QApplication com escala de DPI correta e abre a janela principal."""
     sys.excepthook = _excecao_sem_fechar
     # Telas com escala do Windows > 100%: sem isto o Qt5 mistura tamanhos em
     # pixel (nao escalados) com fontes em pontos (escaladas) e a janela fica
     # espremida e ilegivel. Precisa vir ANTES de criar o QApplication.
-    """Cria o QApplication com escala de DPI correta e abre a janela principal."""
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     try:
@@ -47,9 +46,18 @@ def main():
         pass
     app = QApplication(sys.argv)
     app.setFont(QFont('Segoe UI', 10))   # fonte padrao legivel, em pontos
+    # idioma (ingles por padrao; portugues pela opcao da janela ou SACFFM_LANG=pt)
+    from gui.idioma_qt import instalar
+    instalar(app)
+    from gui.analisador_novo import Analisador
     win = Analisador()
     win.show()
-    sys.exit(app.exec_())
+    codigo = app.exec_()
+    # janela fechada no meio de um ajuste: a conta nao pode ser interrompida
+    # dentro do scipy, entao sai direto em vez de esperar por ela
+    if win.ajuste_em_andamento():
+        os._exit(codigo)
+    sys.exit(codigo)
 
 
 if __name__ == '__main__':

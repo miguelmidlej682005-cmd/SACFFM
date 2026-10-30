@@ -1,8 +1,89 @@
-"""help_dialog.py - Janela de ajuda com o guia passo a passo da interface antiga."""
+"""help_dialog.py - Janela de ajuda com o guia de uso da interface (portugues ou ingles)."""
 from PyQt5.QtWidgets import QDialog, QVBoxLayout, QTextBrowser, QPushButton
+
+from core.idioma import idioma
 
 # Azul do LPP (o mesmo do guia do SACFFM): titulos e botao da ajuda
 AZUL_LPP = "#1F3A5F"
+
+AJUDA_PT = """
+<h2>Como usar o SACFFM</h2>
+<p>O programa ajusta a transmitancia medida de um filme sobre substrato e devolve espessura,
+n, k, alfa e gap, com incerteza. Siga os paineis da esquerda, de cima para baixo.</p>
+<h3>1. Dados de entrada</h3>
+<ul>
+<li><b>Carregar filme:</b> arquivo com duas colunas, comprimento de onda (nm) ou energia (eV)
+e transmitancia (%). Aceita virgula ou ponto decimal e cabecalho de texto.</li>
+<li><b>Carregar substrato:</b> transmitancia do substrato nu. Se o arquivo do filme tiver uma
+3a coluna, ela e usada como substrato.</li>
+</ul>
+<h3>2. Indice do substrato</h3>
+<p><b>Derivar do medido</b> tira o indice e a absorcao do substrato do espectro carregado.
+Use <b>Vidro / constante</b> so se nao houver essa medida.</p>
+<h3>3. Empilhamento</h3>
+<ul>
+<li><b>Amostra desconhecida:</b> uma camada; o programa testa Cauchy, Tauc-Lorentz,
+Tauc-Lorentz de gap direto e Wemple-DiDomenico e escolhe pelo erro.</li>
+<li><b>Estrutura conhecida:</b> desmarque a opcao e adicione os materiais da biblioteca do topo
+(ar) para o substrato. As espessuras, a escala de indice e o gap de cada camada saem do ajuste.
+Um material entra na biblioteca pelo botao <i>Salvar material na biblioteca</i>, depois do
+ajuste de uma monocamada dele.</li>
+</ul>
+<h3>4 e 5. Ajuste e resultados</h3>
+<p>O registro mostra o andamento, o erro por regiao, os parametros no limite da busca e a
+incerteza (1 sigma). Valores marcados com [!] estao no limite e devem ser lidos como estimativa.
+A vista <i>Residuo por regiao</i> mostra onde o modelo falha.</p>
+<h3>6. Exportar</h3>
+<p>Dados do ajuste em CSV (transmitancia medida e ajustada, n, k, alfa) e o grafico atual.</p>
+<h3>7. Avancado</h3>
+<ul>
+<li><b>Configurar modelo / Ajuste manual:</b> escolher o modelo, os limites e travar parametros.</li>
+<li><b>Mapa de Erro:</b> RMS em funcao de dois parametros em torno do ajuste. Vale diagonal indica
+parametros correlacionados; vale largo, parametro mal determinado.</li>
+<li><b>Laboratorio Virtual:</b> simula a transmitancia mexendo nos parametros.</li>
+</ul>
+<p>Sem interface grafica: <code>python cli.py --help</code>.</p>
+"""
+
+AJUDA_EN = """
+<h2>How to use SACFFM</h2>
+<p>The program fits the measured transmittance of a film on a substrate and returns thickness,
+n, k, alpha and gap, with uncertainties. Follow the panels on the left from top to bottom.</p>
+<h3>1. Input data</h3>
+<ul>
+<li><b>Load film:</b> file with two columns, wavelength (nm) or photon energy (eV) and
+transmittance (%). Decimal comma or point and a text header are accepted.</li>
+<li><b>Load substrate:</b> transmittance of the bare substrate. If the film file has a third
+column, it is used as the substrate.</li>
+</ul>
+<h3>2. Substrate index</h3>
+<p><b>Derive from measured</b> takes the index and the absorption of the substrate from the
+loaded spectrum. Use <b>Glass / constant</b> only if this measurement is not available.</p>
+<h3>3. Sample stack</h3>
+<ul>
+<li><b>Unknown sample:</b> one layer; the program tests Cauchy, Tauc-Lorentz, direct-gap
+Tauc-Lorentz and Wemple-DiDomenico and picks the one with the lowest error.</li>
+<li><b>Known structure:</b> uncheck the option and add library materials from the top (air)
+to the substrate. The thicknesses, the index scale and the gap of each layer come out of the
+fit. A material enters the library through <i>Save material to library</i>, after a
+single-layer fit of it.</li>
+</ul>
+<h3>4 and 5. Fit and results</h3>
+<p>The log shows the progress, the error by region, the parameters at the search bound and the
+uncertainty (1 sigma). Values marked [!] are at the bound and should be read as estimates.
+The <i>Residual by region</i> view shows where the model fails.</p>
+<h3>6. Export</h3>
+<p>Fit data as CSV (measured and fitted transmittance, n, k, alpha) and the current plot.</p>
+<h3>7. Advanced</h3>
+<ul>
+<li><b>Configure model / Manual fit:</b> choose the model and the bounds, and lock parameters.</li>
+<li><b>Error Map:</b> RMS as a function of two parameters around the fit. A diagonal valley
+means correlated parameters; a wide valley, a poorly determined parameter.</li>
+<li><b>Virtual Lab:</b> simulates the transmittance while the parameters are changed.</li>
+</ul>
+<p>Without the graphical interface: <code>python cli.py --help</code>.</p>
+"""
+
 
 class HelpDialog(QDialog):
     """Dialogo com o guia de uso em HTML (QTextBrowser)."""
@@ -11,55 +92,13 @@ class HelpDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Guia Passo a Passo - Como usar o Software")
         self.resize(700, 600)
-        
         layout = QVBoxLayout(self)
-        
         browser = QTextBrowser()
         browser.setOpenExternalLinks(True)
-        
-        html_content = """
-        <h2 style='color: #1F3A5F;'>Como usar o Analisador Multicamadas</h2>
-        <p>A engenharia reversa de filmes finos é feita por etapas. Siga esta receita:</p>
-
-        <h3 style='color: #1F3A5F;'>Passo 1: Importar Dados (painel "1. Importar Dados")</h3>
-        <ul>
-            <li><b>Carregar Filme (.csv):</b> o espectro de Transmitância (%) medido do seu filme.</li>
-            <li><b>Carregar Substrato (.csv):</b> o espectro do substrato sozinho. Com os dois carregados, o programa roda automaticamente a <b>pré-análise de Swanepoel</b> e estima espessura, índice e bandgap iniciais (veja o log).</li>
-        </ul>
-
-        <h3 style='color: #1F3A5F;'>Passo 2: Montar a Pilha de Camadas (painel "2. Pilha de Camadas")</h3>
-        <ul>
-            <li>Clique em <b>Adicionar</b> e escolha o modelo físico: <b>Cauchy</b> para transparentes, <b>Tauc-Lorentz</b> para semicondutores, <b>Wemple-DiDomenico</b> ou <b>Drude-Lorentz</b> para metais/condutores. Há também presets de materiais conhecidos.</li>
-            <li>Se a pré-análise teve sucesso, a espessura e o Egap já vêm pré-preenchidos com o chute estimado.</li>
-            <li>No editor da camada você pode <b>Travar (Lock)</b> qualquer parâmetro para mantê-lo fixo durante o ajuste.</li>
-        </ul>
-
-        <h3 style='color: #1F3A5F;'>Passo 3: Ajustar</h3>
-        <p><b>Caminho recomendado — automático:</b> clique em <b>"AJUSTE AUTOMATICO (2 Fases)"</b> (painel 4). O programa executa sozinho as duas fases: primeiro ancora a espessura pelas franjas na região transparente, depois extrai a absorção/bandgap na região UV.</p>
-        <p><b>Caminho manual — painel "3. Estratégia de Pesos Espectrais":</b> escolha uma estratégia e clique em <b>"Ajuste Manual (fase selecionada)"</b>:</p>
-        <ul>
-            <li><b>Fase 1 (IR/Espessura):</b> dá peso alto ao IR/visível e trava os parâmetros de absorção. Serve para achar a espessura.</li>
-            <li><b>Fase 2 (UV/Bandgap):</b> dá peso alto ao UV e trava a espessura. Serve para achar a absorção e o bandgap.</li>
-            <li><b>Livre:</b> peso uniforme, todos os parâmetros livres (salvo travas manuais).</li>
-            <li><b>Corte λ (nm):</b> define a fronteira entre as regiões UV e IR. Use <b>"Visualizar Pesos no Grafico"</b> para ver onde o corte cai.</li>
-        </ul>
-
-        <h3 style='color: #1F3A5F;'>Ferramentas de apoio (painel 4)</h3>
-        <ul>
-            <li><b>Mapa de Erro:</b> mostra o "vale" de erro para dois parâmetros do ajuste atual (monocamada de qualquer modelo ou empilhamento: espessura de cada camada, escala de n, Egap, rugosidade). Ajuda a enxergar mínimos locais e parâmetros correlacionados.</li>
-            <li><b>Lab Virtual:</b> brinque com os modelos e sliders para ver como cada parâmetro muda o espectro.</li>
-        </ul>
-
-        <hr>
-        <h3 style='color: #1F3A5F;'>Resumo dos conceitos</h3>
-        <p><b>Pesos espectrais:</b> dizem ao otimizador em qual região do espectro focar as contas.</p>
-        <p><b>Cadeado (Lock):</b> diz ao otimizador "este número já está bom, não altere enquanto ajusta o resto".</p>
-        """
-        
-        browser.setHtml(html_content.replace("#1F3A5F", AZUL_LPP))
+        browser.document().setDefaultStyleSheet(f"h2, h3 {{ color: {AZUL_LPP}; }}")
+        browser.setHtml(AJUDA_EN if idioma() == 'en' else AJUDA_PT)
         layout.addWidget(browser)
-        
-        btn_close = QPushButton("Entendi, fechar ajuda!")
+        btn_close = QPushButton("Fechar")
         btn_close.setStyleSheet(f"background-color: {AZUL_LPP}; color: white; font-weight: bold; padding: 10px;")
         btn_close.clicked.connect(self.accept)
         layout.addWidget(btn_close)

@@ -321,8 +321,10 @@ def ajustar_monocamada(lam, T_film, n_sub, k_sub, log=lambda s: None):
 
 
 # ── Ajuste automatico testando VARIOS modelos ──────────────────────────────
-def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
-    """Ajusta uma monocamada com UM modelo especifico (Cauchy/Tauc/Wemple/Drude)."""
+def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None,
+                    progresso=lambda f: None):
+    """Ajusta uma monocamada com UM modelo especifico (Cauchy/Tauc/Wemple/Drude).
+    progresso(f) recebe a fracao concluida (0-1) a cada semente da busca global."""
     cfg = MODEL_CONFIGS.get(model)
     if not cfg:
         return None
@@ -423,9 +425,11 @@ def _ajustar_modelo(lam, T_film, n_sub, k_sub, model, pre, log=lambda s: None):
     # MULTI-SEMENTE: a busca global roda com N_SEMENTES sementes. Com uma so, uma
     # mudanca de 0,2 %T no modelo direto (correcao da reflexao na face de tras) fez o
     # Tauc-Lorentz de uma das 10 amostras cair num minimo local (RMS 1,69 contra 0,71).
-    buscas = [differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=25,
-                                     popsize=12, seed=sd, polish=False, tol=1e-8)
-              for sd in range(1, N_SEMENTES + 1)]
+    buscas = []
+    for sd in range(1, N_SEMENTES + 1):
+        buscas.append(differential_evolution(obj, bounds=list(zip(lo, hi)), maxiter=25,
+                                             popsize=12, seed=sd, polish=False, tol=1e-8))
+        progresso(0.8 * sd / N_SEMENTES)     # o refino local fica com os 20% finais
 
     def resid(x):
         """Residuos do refino local; valores nao finitos viram 1e6 para o TRF fugir deles."""
@@ -532,8 +536,10 @@ def _refinar_gradiente(lam, T_film, n_sub, k_sub, r, log=lambda s: None):
     return out
 
 
-def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
-    """Testa varios modelos e retorna o de MENOR erro total (com o ranking)."""
+def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None,
+                 progresso=lambda f: None):
+    """Testa varios modelos e retorna o de MENOR erro total (com o ranking).
+    progresso(f) recebe a fracao concluida (0-1), para a barra da interface."""
     lam = np.asarray(lam, float); T_film = np.asarray(T_film, float)
     n_sub = np.asarray(n_sub, float); k_sub = np.asarray(k_sub, float)
     if modelos is None:
@@ -541,9 +547,12 @@ def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
                    'Tauc-Lorentz direto (Cristalino)', 'Wemple-DiDomenico (Físico)']
     pre = estimate_initial_params(lam, T_film, np.clip(T_film * 0 + 0.92, 0, 1))
     resultados = []
-    for m in modelos:
+    # fracao da barra: modelos ate 85%, gradiente de indice ate 95%, resto no fim
+    for i_m, m in enumerate(modelos):
+        def prog_m(f, i_m=i_m):
+            progresso(0.85 * (i_m + f) / len(modelos))
         try:
-            r = _ajustar_modelo(lam, T_film, n_sub, k_sub, m, pre, log)
+            r = _ajustar_modelo(lam, T_film, n_sub, k_sub, m, pre, log, prog_m)
             if r:
                 resultados.append(r)
                 log(f"  {m}: RMS total = {r['erros']['total']:.2f} %T")
@@ -563,6 +572,7 @@ def ajustar_auto(lam, T_film, n_sub, k_sub, modelos=None, log=lambda s: None):
     for i, r in enumerate(resultados):
         if 'Tauc' in r['modelo']:
             resultados[i] = _refinar_gradiente(lam, T_film, n_sub, k_sub, r, log)
+    progresso(0.95)
     resultados.sort(key=lambda r: r['erros']['total'])
     melhor = resultados[0]
 
@@ -661,6 +671,7 @@ try:
         e erro (mensagem + traceback).
         """
         log = pyqtSignal(str)
+        progresso = pyqtSignal(int)     # 0-100 %
         terminado = pyqtSignal(dict)
         erro = pyqtSignal(str)
 
@@ -675,7 +686,8 @@ try:
             try:
                 # Ajuste automatico = testa varios modelos e escolhe o de menor erro.
                 r = ajustar_auto(self.lam, self.T_film, self.n_sub,
-                                 self.k_sub, log=self.log.emit)
+                                 self.k_sub, log=self.log.emit,
+                                 progresso=lambda f: self.progresso.emit(int(round(100 * f))))
                 if r is None:
                     self.erro.emit('Nenhum modelo convergiu.')
                     return

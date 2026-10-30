@@ -60,6 +60,25 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-10-30 — Interface durante o ajuste: avisos, travas e barra de progresso
+Teste pedido pelo Miguel: usar todas as funcoes com um ajuste rodando. Nada quebrava, mas
+o "Configurar modelo" feito durante o ajuste era apagado sem aviso quando o ajuste
+terminava (o fim do ajuste troca o modelo pelo vencedor), e exportar, mapa de erro e
+biblioteca agiam sobre o resultado anterior enquanto o novo ainda rodava.
+- `gui/analisador_novo.py`: durante o ajuste, configurar modelo, ajuste manual, mapa de erro,
+  exportar dados e salvar na biblioteca mostram "Aguarde ... depois que o ajuste terminar" (OK).
+  Substrato, tipo de amostra e empilhamento ficam travados. Carregar filme/substrato e fechar
+  a janela pedem confirmacao (Sim/Nao). O botao mostra "AJUSTANDO..." e uma barra mostra a
+  porcentagem e o tempo decorrido (no ajuste manual, barra ocupada sem porcentagem).
+- `core/motor_ajuste.py`, `core/motor_multicamada.py`: parametro `progresso` (fracao 0-1)
+  e sinal `progresso` nos workers. Nao muda o resultado (S_0_60 continua 252 nm).
+- `analisador.py`: se a janela for fechada no meio de um ajuste, o programa sai direto.
+- `testes/estresse/robo.py`: cenarios `tudo_durante_ajuste` e `forcar_simultaneo`.
+- Juntada a versao da tarde: `cli.py`, interface em ingles com opcao de portugues
+  (`core/idioma.py`, `gui/idioma_qt.py`), `core/leitura.py` (CSV com ponto e virgula e
+  virgula decimal), `core/saida.py` (resumo JSON ao exportar), `testes/test_cli_idioma.py`.
+  O guia de ajuda reescrito manteve os titulos e o botao no azul do LPP.
+
 ### 2026-10-30 — Cores: ajuda no azul do LPP, botao do Lab Virtual sem cor
 - `gui/help_dialog.py`: todos os titulos (antes azul, vermelho, verde e cinza) e o botao
   "Entendi, fechar ajuda!" passam a usar um so azul, AZUL_LPP = #1F3A5F (o mesmo do guia).
