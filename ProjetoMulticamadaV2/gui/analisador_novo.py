@@ -95,6 +95,30 @@ def carregar_csv(path, coluna=1):
     return d[d[:, 0].argsort()]
 
 
+MIN_PONTOS = 20
+
+
+def validar_espectro(d, nome):
+    """Confere se o arquivo lido e um espectro utilizavel.
+
+    Retorna (ok, msg, em_fracao). ok=False: arquivo recusado (msg diz por que).
+    ok=True com msg: avisos (dados estranhos, mas aceitos). em_fracao=True: a
+    transmitancia parece estar em 0-1 em vez de 0-100 %."""
+    n = 0 if d is None else len(d)
+    if n < MIN_PONTOS or np.ptp(d[:, 0]) <= 0:
+        return False, (f'"{nome}" nao tem um espectro valido: so {n} linhas com dois '
+                       'numeros foram encontradas. O arquivo precisa de duas colunas '
+                       'numericas: comprimento de onda (nm) ou energia (eV), e '
+                       'transmitancia (%).'), False
+    T = d[:, 1]
+    avisos = []
+    if np.mean(T < 0) > 0.05:
+        avisos.append('mais de 5% dos pontos tem transmitancia negativa')
+    if np.nanmax(T) > 120:
+        avisos.append('ha transmitancias acima de 120%')
+    return True, '; '.join(avisos), bool(np.nanmax(T) <= 1.5)
+
+
 def n_substrato_medido(T_frac):
     """n de lâmina (2 superfícies, sem absorção): n = (1+sqrt(1-T²))/T."""
     T = np.clip(T_frac, 0.02, 0.999)
@@ -165,6 +189,10 @@ class Analisador(QMainWindow):
         self.thread = None
         self.worker = None
         self.sim_win = None
+        # True quando os dados mudaram durante um ajuste: o resultado que chegar
+        # e de dados antigos e sera descartado (senao seria desenhado sobre o novo)
+        self._descartar_ajuste = False
+        self._sub_3a_coluna = False   # substrato veio da 3a coluna do filme
         try:
             self.biblioteca = carregar_biblioteca()
         except Exception:
@@ -387,6 +415,40 @@ class Analisador(QMainWindow):
         return painel
 
     # ── Dados ───────────────────────────────────────────────────────────
+    def _ler_espectro(self, path, tipo):
+        """Le e valida um espectro. Devolve o array ou None (com aviso na tela)."""
+        nome = os.path.basename(path)
+        try:
+            d = carregar_csv(path)
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Falha ao ler o {tipo}:\n{e}')
+            return None
+        ok, msg, em_fracao = validar_espectro(d, nome)
+        if not ok:
+            QMessageBox.critical(self, 'Arquivo invalido', msg)
+            self.log(f'{tipo.capitalize()} recusado: {nome} ({len(d)} pontos validos).')
+            return None
+        if em_fracao and QMessageBox.question(
+                self, 'Transmitancia em fracao?',
+                f'Em "{nome}" a transmitancia vai so ate {np.nanmax(d[:, 1]):.2f}. '
+                'O programa espera porcentagem (0 a 100).\n\nMultiplicar por 100?') \
+                == QMessageBox.Yes:
+            d = d.copy(); d[:, 1] *= 100.0
+            self.log(f'{nome}: transmitancia convertida de fracao para %.')
+        elif msg:
+            QMessageBox.warning(self, 'Atencao', f'"{nome}": {msg}. Confira o arquivo.')
+            self.log(f'Aviso em {nome}: {msg}.')
+        return d
+
+    def _dados_mudaram(self, o_que):
+        """Chamado quando filme ou substrato mudam: um ajuste em andamento
+        passa a ser de dados antigos e o resultado dele sera descartado."""
+        if self.thread is not None and self.thread.isRunning():
+            self._descartar_ajuste = True
+            self.lbl_status.setText('ajuste anterior sera descartado...')
+            self.log(f'{o_que} mudou durante o ajuste: o resultado em andamento '
+                     'sera descartado. Clique AJUSTAR de novo quando ele terminar.')
+
     def carregar_filme(self):
         """Le o espectro do filme. Se o arquivo tiver uma 3a coluna (formato das
         multicamadas: x, filme, substrato), usa essa coluna como substrato nu.
@@ -395,7 +457,11 @@ class Analisador(QMainWindow):
         if not path:
             return
         try:
-            self.data_film = carregar_csv(path)
+            d = self._ler_espectro(path, 'filme')
+            if d is None:
+                return
+            self._dados_mudaram('O filme')
+            self.data_film = d
             # o ajuste anterior era de OUTRO espectro: descarta, senao ele seria
             # desenhado sobre o filme novo (e o residuo/mapa quebravam ou mentiam)
             self._limpar_resultado()
@@ -405,9 +471,18 @@ class Analisador(QMainWindow):
             sub = carregar_csv(path, coluna=2)
             if len(sub) > 0.8 * len(self.data_film) and np.nanmax(sub[:, 1]) > 20:
                 self.data_sub = sub
+                self._sub_3a_coluna = True
                 self.lbl_sub.setText('3a coluna de ' + os.path.basename(path))
                 self.rb_medido.setChecked(True)
                 self.log('O arquivo tem uma 3a coluna: usada como espectro do substrato nu.')
+            elif self._sub_3a_coluna:
+                # o substrato era a 3a coluna do filme ANTERIOR: nao vale para este
+                self.data_sub = None
+                self._sub_3a_coluna = False
+                self.lbl_sub.setText('nenhum arquivo (opcional)')
+                self.rb_vidro.setChecked(True)
+                self.log('O substrato vinha da 3a coluna do filme anterior e foi '
+                         'retirado. Carregue o substrato deste filme.')
             self.desenhar()
         except Exception as e:
             QMessageBox.critical(self, 'Erro', f'Falha ao ler o filme:\n{e}')
@@ -426,7 +501,12 @@ class Analisador(QMainWindow):
         if not path:
             return
         try:
-            self.data_sub = carregar_csv(path)
+            d = self._ler_espectro(path, 'substrato')
+            if d is None:
+                return
+            self._dados_mudaram('O substrato')
+            self.data_sub = d
+            self._sub_3a_coluna = False
             self.lbl_sub.setText(os.path.basename(path) + f'  ({len(self.data_sub)} pts)')
             self.rb_medido.setChecked(True)
             self.log(f'Substrato carregado: {os.path.basename(path)}')
@@ -435,7 +515,7 @@ class Analisador(QMainWindow):
 
     def _n_sub_para(self, lam):
         """Retorna (n_sub, k_sub) na grade do filme conforme a opcao escolhida."""
-        if self.rb_medido.isChecked() and self.data_sub is not None:
+        if self.rb_medido.isChecked() and self.data_sub is not None and len(self.data_sub) >= 2:
             # n da regiao transparente + absorcao do vidro como k (corte no UV,
             # perda no NIR). Antes: k=0 e indice falso onde o vidro absorve.
             Ts = np.interp(lam, self.data_sub[:, 0], self.data_sub[:, 1]) / 100.0
@@ -465,7 +545,15 @@ class Analisador(QMainWindow):
                 QMessageBox.information(self, 'Info',
                     'Adicione as camadas do empilhamento ou marque "Amostra desconhecida".')
                 return
+            if len(camadas) > 4 and QMessageBox.question(
+                    self, 'Empilhamento grande',
+                    f'O empilhamento tem {len(camadas)} camadas. O ajuste fica muito '
+                    'mais lento a cada camada (2 camadas: uns 3 min; 4 camadas: bem '
+                    'mais) e nao da para interromper depois de iniciado.\n\nContinuar?') \
+                    != QMessageBox.Yes:
+                return
         self.btn_fit.setEnabled(False)
+        self._descartar_ajuste = False
         self.thread = QThread()
         if camadas:
             self.lbl_status.setText(f'ajustando empilhamento ({len(camadas)} camadas)...')
@@ -525,10 +613,22 @@ class Analisador(QMainWindow):
             out.append(float(np.interp(633, r['lam'], nreal)))
         return out
 
+    def _resultado_velho(self):
+        """True (e libera a interface) se o ajuste que terminou e de dados antigos."""
+        if not self._descartar_ajuste:
+            return False
+        self._descartar_ajuste = False
+        self.lbl_status.setText('ajuste anterior descartado - clique AJUSTAR')
+        self.log('Ajuste dos dados anteriores terminou e foi descartado.')
+        self._finalizar_thread()
+        return True
+
     def _empilhamento_ok(self, r):
         """Mostra o resultado do empilhamento: espessura, Egap e n(633) por camada
         (separados por '/'), RMS por regiao e o painel de todos os parametros.
         """
+        if self._resultado_velho():
+            return
         self.resultado = r
         e = r['erros']
         flags = r.get('no_limite', [False] * len(r['espessuras']))
@@ -573,6 +673,8 @@ class Analisador(QMainWindow):
         """Mostra o resultado da monocamada e guarda a camada do modelo vencedor
         para as ferramentas avancadas (editor, ajuste manual, mapa de erro).
         """
+        if self._resultado_velho():
+            return
         self.resultado = r
         modelo = r.get('modelo', 'Tauc-Lorentz (Semicondutor)')
         # guarda a camada com o modelo VENCEDOR, para as ferramentas
@@ -621,8 +723,12 @@ class Analisador(QMainWindow):
                      'espessura_nm': round(float(pb['params'].get('espessura', 0))),
                      'faixa_nm': [20, 2000], 'fonte': 'GUI',
                      'rms_calibracao': round(float(pb['rms']), 2)})
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(d, f, ensure_ascii=False, indent=1)
+        try:
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(d, f, ensure_ascii=False, indent=1)
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Nao foi possivel salvar o arquivo (ele esta aberto em outro programa, como o Excel, ou a pasta nao permite gravar?):\n{e}')
+            return
         self.biblioteca = mats
         self.combo_mat.clear()
         for m in mats:
@@ -728,6 +834,7 @@ class Analisador(QMainWindow):
 
     def _ajuste_erro(self, msg):
         """Registra o erro do worker no log e libera a interface."""
+        self._descartar_ajuste = False
         self.lbl_status.setText('erro')
         self.log('ERRO no ajuste: ' + msg)
         self._finalizar_thread()
@@ -774,6 +881,13 @@ class Analisador(QMainWindow):
         for idx, ly in enumerate(self.layers):
             for k in ly.get('locked_params', set()):
                 frozen.add((idx, k))
+        n_total = sum(len(ly.get('params_config', [])) for ly in self.layers)
+        if n_total and len(frozen) >= n_total:
+            QMessageBox.information(self, 'Info',
+                'Todos os parametros estao travados: nao ha nada para ajustar. '
+                'Destrave pelo menos um em "Configurar modelo / travar parametros".')
+            return
+        self._descartar_ajuste = False
         weight = np.ones_like(lam)
         self.btn_fit.setEnabled(False)
         self.lbl_status.setText('ajuste manual...')
@@ -787,6 +901,12 @@ class Analisador(QMainWindow):
 
     def _manual_ok(self, res):
         """Converte o resultado do ajuste manual para o mesmo formato do motor automatico."""
+        if self._resultado_velho():
+            return
+        if res.get('T_sim') is None:      # o worker falhou (detalhes no registro)
+            self.lbl_status.setText('erro no ajuste manual (veja o registro)')
+            self._finalizar_thread()
+            return
         lam = self.data_film[:, 0]
         self.layers = res['final_layers']
         ly = self.layers[0]
@@ -889,6 +1009,18 @@ class Analisador(QMainWindow):
         ou residuo por regiao. Em monocamada e multicamada, os trechos em que o
         dado nao restringe n/k/alfa aparecem pontilhados.
         """
+        try:
+            self._desenhar()
+        except Exception as e:
+            # um grafico que nao da para desenhar nao pode derrubar o programa
+            import traceback
+            self.log(f'Nao foi possivel desenhar o grafico: {e}')
+            print(traceback.format_exc())
+            self.fig.clear()
+            self.canvas.draw()
+
+    def _desenhar(self):
+        """Desenho em si (chamado por desenhar, que segura qualquer erro)."""
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         vista = self.combo_vista.currentText()
@@ -945,8 +1077,9 @@ class Analisador(QMainWindow):
             ax.set_ylabel('alfa (cm^-1)  (: = extrapolacao, T~0)')
         elif vista == 'Residuo por regiao':
             if r is not None and self.data_film is not None:
-                res = (T - r['T_fit'] * 100)
-                ax.plot(lam, res, 'm-', lw=0.9)
+                lam_r = np.asarray(r['lam'])
+                res = np.interp(lam_r, lam, T) - np.asarray(r['T_fit']) * 100
+                ax.plot(lam_r, res, 'm-', lw=0.9)
                 ax.axhline(0, color='k', lw=0.6)
                 for a, b, c in [(350, 460, '#ffe0b0'), (460, 750, '#d0f0d0'), (750, 1100, '#d0e0ff')]:
                     ax.axvspan(a, b, color=c, alpha=0.4)
@@ -985,7 +1118,11 @@ class Analisador(QMainWindow):
                 cols += [n_c, k_c]
                 cab += f',n_camada{i + 1},k_camada{i + 1}'
             dados = np.column_stack(cols)
-        np.savetxt(path, dados, delimiter=',', header=cab, comments='')
+        try:
+            np.savetxt(path, dados, delimiter=',', header=cab, comments='')
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Nao foi possivel salvar o arquivo (ele esta aberto em outro programa, como o Excel, ou a pasta nao permite gravar?):\n{e}')
+            return
         self.log(f'Dados exportados: {os.path.basename(path)}')
 
     def exportar_png(self):
@@ -994,7 +1131,11 @@ class Analisador(QMainWindow):
                                               'PNG (*.png);;PDF (*.pdf)')
         if not path:
             return
-        self.fig.savefig(path, dpi=150, bbox_inches='tight')
+        try:
+            self.fig.savefig(path, dpi=150, bbox_inches='tight')
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Nao foi possivel salvar o arquivo (ele esta aberto em outro programa, como o Excel, ou a pasta nao permite gravar?):\n{e}')
+            return
         self.log(f'Grafico exportado: {os.path.basename(path)}')
 
     # ── Log ─────────────────────────────────────────────────────────────
