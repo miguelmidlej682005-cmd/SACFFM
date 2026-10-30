@@ -74,7 +74,7 @@ class SimulatorWindow(QDialog):
         gb_actions=QGroupBox("3. Ações")
         l_act=QVBoxLayout()
         self.btn_export=QPushButton("Salvar Dados Simulados (.csv)")
-        self.btn_export.setStyleSheet("font-weight: bold; padding: 10px; background-color: #E0F7FA; color: #006064;")
+        self.btn_export.setStyleSheet("font-weight: bold; padding: 10px;")
         self.btn_export.clicked.connect(self.export_csv)
         l_act.addWidget(self.btn_export)
         gb_actions.setLayout(l_act)
