@@ -100,8 +100,11 @@ def cmd_fit(args):
 
 
 def _biblioteca(path=None):
+    """Materiais: os de um JSON dado em --library, ou os mesmos da interface
+    (monocamadas do LPP, cadastradas pelo usuario e banco de dados)."""
     from core.motor_multicamada import carregar_biblioteca
-    return carregar_biblioteca(path) if path else carregar_biblioteca()
+    from core.biblioteca import carregar_tudo
+    return carregar_biblioteca(path) if path else carregar_tudo()
 
 
 def cmd_materials(args):
@@ -109,6 +112,8 @@ def cmd_materials(args):
         f = m.get('faixa_nm')
         eg = m.get('params', {}).get('Egap')
         mod = MODELOS.get(m.get('modelo'), m.get('modelo', '?'))
+        if m.get('grupo') == 'banco':
+            mod = 'n,k table (database)'
         print(f"{m['nome']:<32s} model={mod:<40s}"
               + (f" Eg={eg:.2f} eV" if eg else '')
               + (f"  range {f[0]:.0f}-{f[1]:.0f} nm" if f else ''))

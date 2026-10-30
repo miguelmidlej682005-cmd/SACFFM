@@ -31,6 +31,7 @@ VIDRO = os.path.join(MONO, 'vidro.csv')
 from PyQt5 import QtWidgets
 from PyQt5.QtWidgets import QApplication, QMessageBox, QFileDialog, QInputDialog
 from PyQt5.QtGui import QCloseEvent
+import numpy as np
 
 app = QApplication(sys.argv)
 
@@ -74,6 +75,13 @@ QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (fila_abrir.pop(0) if
 QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (fila_salvar.pop(0) if fila_salvar else '', ''))
 QInputDialog.getText = staticmethod(lambda *a, **k: ('Material teste robo', True))
 
+# camadas cadastradas numa pasta temporaria e sem o guia de inicio automatico
+os.environ['SACFFM_BIB_USUARIO'] = os.path.join(TMP, 'biblioteca_usuario.json')
+for _f in (os.environ['SACFFM_BIB_USUARIO'], os.environ['SACFFM_BIB_USUARIO'] + '.corrompido'):
+    if os.path.exists(_f):
+        os.remove(_f)
+os.environ['SACFFM_SEM_GUIA'] = '1'
+
 from gui import analisador_novo as an        # noqa: E402
 from gui.mapa_erro import MapaErroDialog     # noqa: E402
 from gui.help_dialog import HelpDialog       # noqa: E402
@@ -95,6 +103,31 @@ def _exec_mapa(self):
 MapaErroDialog.exec_ = _exec_mapa
 HelpDialog.exec_ = lambda self: (self.show(), app.processEvents(), self.close(), 0)[-1]
 LayerEditorDialog.exec_ = lambda self: (self.show(), app.processEvents(), self.validate_and_accept(), 1)[-1]
+
+from gui.cadastro_camada import CadastroCamadaDialog   # noqa: E402
+from gui.guia_inicial import GuiaInicialDialog         # noqa: E402
+GuiaInicialDialog.exec_ = lambda self: (self.show(), app.processEvents(), self.accept(), 1)[-1]
+
+# cadastro de camada: a acao programada "usa" a janela; no fim, se o ajuste dela
+# ainda roda, espera (a janela nao fecha com ajuste rodando) e fecha
+acao_cadastro = [None]
+aberturas_cadastro = [0]
+
+
+def _exec_cadastro(self):
+    aberturas_cadastro[0] += 1
+    self.show()
+    app.processEvents()
+    if acao_cadastro[0]:
+        acao_cadastro[0](self)
+    if self.isVisible():
+        esperar(lambda: not self.ajustando(), 900, 'ajuste do cadastro')
+        app.processEvents()
+        self.reject()
+    return self.result()
+
+
+CadastroCamadaDialog.exec_ = _exec_cadastro
 
 # biblioteca numa pasta temporaria (nao suja a original)
 import shutil                                   # noqa: E402
@@ -600,6 +633,285 @@ def c_forcar_simultaneo():
     if r:
         d = r['params'].get('espessura')
         checar(d is not None and abs(d - 252) < 3, f'S_0_60 continua dando ~252 nm ({d})')
+
+
+def _cad_carregar(dlg, filme, sub=None):
+    """Carrega os espectros na janela de cadastro pelos botoes."""
+    fila_abrir.append(filme); dlg.btn_film.click(); app.processEvents()
+    if sub:
+        fila_abrir.append(sub); dlg.btn_sub.click(); app.processEvents()
+
+
+def _cad_ajustar(dlg):
+    dlg.btn_fit.click(); app.processEvents()
+    esperar(lambda: not dlg.ajustando(), 900, 'ajuste do cadastro')
+    for _ in range(10):
+        app.processEvents(); time.sleep(0.02)
+
+
+def _usuario():
+    try:
+        with open(os.environ['SACFFM_BIB_USUARIO'], encoding='utf-8') as f:
+            return [m['nome'] for m in json.load(f)['materiais']]
+    except Exception:
+        return None
+
+
+def _msgs_desde(n0, titulo=None):
+    return [x for x in registro['mensagens'][n0:] if titulo is None or x['titulo'] == titulo]
+
+
+def _grupo_no_combo(nome):
+    """'medida' ou 'banco' conforme a posicao do item em relacao aos titulos."""
+    i = w.combo_mat.findText(nome)
+    j = w.combo_mat.findText('-- Banco de dados (Horiba DeltaPsi2) --')
+    if i < 0:
+        return None
+    return 'banco' if i > j else 'medida'
+
+
+def c_cadastro():
+    """Cadastro de monocamada: erros de uso, nomes ruins, cliques durante o
+    ajuste, salvar, substituir, usar a camada nova num empilhamento, reabrir o
+    programa e arquivo do usuario corrompido."""
+    checar(w.combo_mat.model().item(0).isEnabled() is False, 'titulo do grupo nao pode ser escolhido')
+    checar(w.combo_mat.currentData() is not None, 'item escolhido no inicio e um material')
+    checar(_grupo_no_combo('GaN (S_0_60)') == 'medida', 'GaN do LPP no grupo das medidas')
+    checar(_grupo_no_combo('SiO2 (Horiba Jobin Yvon)') == 'banco', 'SiO2 no grupo do banco')
+    n_banco = sum(1 for m in w.biblioteca if m.get('grupo') == 'banco')
+    checar(n_banco >= 80, f'banco de dados carregado ({n_banco} materiais)')
+
+    def uso_errado(dlg):
+        passo('cadastro: AJUSTAR e Salvar sem arquivo')
+        n0 = len(registro['mensagens'])
+        dlg.btn_fit.click(); dlg.salvar(); app.processEvents()
+        checar(len(_msgs_desde(n0)) == 2, f'2 avisos sem arquivo ({[m["texto"][:40] for m in _msgs_desde(n0)]})')
+        checar(not dlg.btn_salvar.isEnabled(), 'Salvar desabilitado antes do ajuste')
+        passo('cadastro: arquivos ruins')
+        n0 = len(registro['mensagens'])
+        for ruim in ('vazio.csv', 'texto.csv'):
+            fila_abrir.append(os.path.join(RUINS, ruim)); dlg.btn_film.click()
+        checar(dlg.data_film is None, 'arquivo ruim nao entra como monocamada')
+        checar(len(_msgs_desde(n0, 'Arquivo invalido')) == 2, 'dois avisos de arquivo invalido')
+        passo('cadastro: cancelar a escolha de arquivo')
+        dlg.btn_film.click()      # fila vazia = usuario cancelou
+        checar(dlg.data_film is None, 'cancelar nao muda nada')
+    acao_cadastro[0] = uso_errado
+    passo('abrir cadastro (uso errado)')
+    w.btn_cad.click(); app.processEvents()
+    checar(_usuario() is None, 'nada gravado depois de fechar sem salvar')
+
+    def cadastro_ok(dlg):
+        passo('cadastro: carregar S_0_60 e vidro')
+        _cad_carregar(dlg, m('S_0_60'), VIDRO)
+        checar(dlg.ed_nome.text() == 'S_0_60', f'nome sugerido pelo arquivo ({dlg.ed_nome.text()})')
+        dlg.ed_nome.setText('')
+        passo('cadastro: AJUSTAR e forcar tudo durante o ajuste')
+        dlg.btn_fit.click()
+        for _ in range(10):
+            app.processEvents(); time.sleep(0.05)
+        checar(dlg.ajustando(), 'ajuste do cadastro rodando')
+        checar(not dlg.barra.isHidden() and dlg.btn_fit.text() == 'AJUSTANDO...', 'barra e botao mostram o ajuste')
+        n0 = len(registro['mensagens'])
+        for _ in range(5):
+            dlg.btn_fit.click(); dlg.iniciar_ajuste(); dlg.salvar(); dlg.reject()
+            fila_abrir.append(m('S_50_60')); dlg.btn_film.click(); dlg.carregar_filme()
+            fila_abrir.clear()
+            w.iniciar_ajuste(); w.ajuste_manual(); w.cadastrar_camada(); w.abrir_editor_camada()
+            ev = QCloseEvent(); dlg.closeEvent(ev)
+            checar(not ev.isAccepted(), 'X da janela de cadastro nao fecha durante o ajuste')
+        app.processEvents()
+        checar(dlg.isVisible(), 'janela de cadastro continua aberta durante o ajuste')
+        checar(dlg.nome_film == 'S_0_60.csv', 'filme do cadastro nao mudou durante o ajuste')
+        tit = [x['titulo'] for x in _msgs_desde(n0)]
+        checar(tit and all(t == 'Aguarde' for t in tit), f'so avisos "Aguarde" durante o ajuste ({set(tit)})')
+        checar(aberturas_cadastro[0] == 2, 'nao abre um segundo cadastro durante o ajuste')
+        esperar(lambda: not dlg.ajustando(), 900, 'ajuste do cadastro')
+        for _ in range(10):
+            app.processEvents(); time.sleep(0.02)
+        checar(dlg.resultado is not None and dlg.btn_salvar.isEnabled(), 'ajuste terminou e libera Salvar')
+        d = (dlg.resultado or {}).get('params', {}).get('espessura')
+        checar(d is not None and abs(d - 252) < 3, f'S_0_60 no cadastro da ~252 nm ({d})')
+        checar(dlg.barra.isHidden() and dlg.btn_film.isEnabled(), 'janela de cadastro liberada no fim')
+        passo('cadastro: nomes ruins')
+        n0 = len(registro['mensagens'])
+        for nome in ('', '   ', 'GaN (S_0_60)', 'a-si (aspnes)', 'SiO2 (Horiba Jobin Yvon)'):
+            dlg.ed_nome.setText(nome); dlg.btn_salvar.click(); app.processEvents()
+        avisos = _msgs_desde(n0, 'Nome')
+        checar(len(avisos) == 5 and dlg.isVisible(), f'5 nomes recusados ({[a["texto"][:30] for a in avisos]})')
+        dlg.ed_nome.setText('x' * 200)
+        checar(len(dlg.ed_nome.text()) == 60, 'nome cortado em 60 caracteres')
+        passo('cadastro: salvar "GaN robo"')
+        dlg.ed_nome.setText('  GaN robo  ')
+        dlg.btn_salvar.click(); app.processEvents()
+        checar(not dlg.isVisible() and dlg.material_salvo is not None, 'salvou e fechou')
+    acao_cadastro[0] = cadastro_ok
+    passo('abrir cadastro (S_0_60)')
+    w.btn_cad.click(); app.processEvents()
+    checar(_usuario() == ['GaN robo'], f'arquivo do usuario com a camada ({_usuario()})')
+    checar(w.combo_mat.currentText() == 'GaN robo', 'camada nova escolhida no seletor')
+    checar(_grupo_no_combo('GaN robo') == 'medida', 'camada nova no grupo das medidas')
+    checar(not w.ajuste_em_andamento(), 'janela principal livre depois do cadastro')
+
+    def repetir(resp, nome):
+        def acao(dlg):
+            _cad_carregar(dlg, m('S_50_60'), VIDRO)
+            _cad_ajustar(dlg)
+            resposta_pergunta[0] = resp
+            dlg.ed_nome.setText(nome); dlg.btn_salvar.click(); app.processEvents()
+            resposta_pergunta[0] = QMessageBox.Yes
+        return acao
+    passo('cadastro: mesmo nome, responder NAO')
+    acao_cadastro[0] = repetir(QMessageBox.No, 'gan ROBO')
+    w.btn_cad.click(); app.processEvents()
+    mat = next(x for x in w.biblioteca if x['nome'] == 'GaN robo')
+    checar('S_0_60' in mat.get('fonte', ''), 'respondendo Nao, a camada antiga fica')
+    passo('cadastro: mesmo nome, responder SIM')
+    acao_cadastro[0] = repetir(QMessageBox.Yes, 'GaN robo')
+    w.btn_cad.click(); app.processEvents()
+    mat = next(x for x in w.biblioteca if x['nome'] == 'GaN robo')
+    checar('S_50_60' in mat.get('fonte', '') and _usuario() == ['GaN robo'],
+           f'respondendo Sim, substitui sem duplicar ({_usuario()})')
+    passo('cadastro: ajuste ruim (arquivo em fracao) e 3a coluna')
+
+    def fracao(dlg):
+        _cad_carregar(dlg, tm('TM80'))
+        checar(dlg.nome_sub.startswith('3a coluna'), '3a coluna do arquivo usada como substrato')
+        fila_abrir.append(os.path.join(RUINS, 'fracao_0a1.csv')); dlg.btn_film.click()
+        checar(dlg.data_film is not None and dlg.data_film[:, 1].max() > 2, 'fracao convertida para %')
+        _cad_ajustar(dlg)
+        n0 = len(registro['mensagens'])
+        resposta_pergunta[0] = QMessageBox.No
+        dlg.ed_nome.setText('ruim robo'); dlg.btn_salvar.click()
+        resposta_pergunta[0] = QMessageBox.Yes
+        rms = (dlg.resultado or {}).get('para_biblioteca', {}).get('rms', 0)
+        if rms > 1.5:
+            checar(any(x['titulo'] == 'Ajuste ruim' for x in _msgs_desde(n0)),
+                   f'ajuste ruim (RMS {rms:.2f}) pede confirmacao')
+            checar('ruim robo' not in (_usuario() or []), 'respondendo Nao, nao grava')
+    acao_cadastro[0] = fracao
+    w.btn_cad.click(); app.processEvents()
+
+    passo('empilhamento com a camada nova e uma do banco')
+    abrir_filme(tm('TM80'))
+    montar_stack(['GaN robo', 'Al0.37Ga0.63N (S_75_30)'])
+    r = ajustar('TM80 com GaN robo')
+    if r:
+        checar(r['materiais'][0] == 'GaN robo', 'empilhamento usou a camada cadastrada')
+    montar_stack(['GaN (Horiba Jobin Yvon)', 'Al0.37Ga0.63N (S_75_30)'])
+    n0 = len(registro['mensagens'])
+    r = ajustar('TM80 com GaN do banco')
+    if r:
+        checar(r['materiais'][0] == 'GaN (Horiba Jobin Yvon)', 'empilhamento usou o GaN do banco')
+        checar(all(np.isfinite(r['T_fit'])), 'T do ajuste com tabela e finita')
+    todas_vistas('banco')
+    mapa(res=12, exportar=False)
+    fila_salvar.append(os.path.join(TMP, 'banco.csv')); w.btn_csv.click(); app.processEvents()
+    checar(os.path.exists(os.path.join(TMP, 'banco_resumo.json')), 'resumo JSON exportado com camada do banco')
+    passo('camada do banco sem gap (SiO2) no empilhamento')
+    montar_stack(['SiO2 (Horiba Jobin Yvon)'])
+    abrir_filme(m('S_0_60'))
+    r = ajustar('S_0_60 como SiO2 do banco (modelo errado de proposito)')
+    if r:
+        checar(w._campos['egap'].text() == '-', f'material sem gap mostra "-" ({w._campos["egap"].text()})')
+
+    passo('reabrir o programa: a camada continua la')
+    w2 = an.Analisador(); w2.show(); app.processEvents()
+    checar(w2.combo_mat.findText('GaN robo') >= 0, 'camada cadastrada persiste')
+    w2.close()
+    passo('arquivo do usuario corrompido')
+    with open(os.environ['SACFFM_BIB_USUARIO'], 'w') as f:
+        f.write('{isto nao e json')
+    w3 = an.Analisador(); w3.show(); app.processEvents()
+    checar(w3.combo_mat.findText('GaN robo') < 0 and w3.combo_mat.findText('GaN (S_0_60)') >= 0,
+           'arquivo corrompido: o programa abre so sem as camadas do usuario')
+    w3.close()
+
+    def depois_corrompido(dlg):
+        _cad_carregar(dlg, m('S_0_60'), VIDRO)
+        _cad_ajustar(dlg)
+        dlg.ed_nome.setText('GaN robo 2'); dlg.btn_salvar.click(); app.processEvents()
+    acao_cadastro[0] = depois_corrompido
+    w.btn_cad.click(); app.processEvents()
+    checar(_usuario() == ['GaN robo 2'], 'cadastro funciona depois do arquivo corrompido')
+    checar(os.path.exists(os.environ['SACFFM_BIB_USUARIO'] + '.corrompido'),
+           'o arquivo corrompido foi guardado ao lado')
+    passo('guia de inicio pelo menu')
+    w.abrir_guia(); app.processEvents()
+
+
+def c_cadastro_durante_ajuste():
+    """Cadastro e biblioteca forcados enquanto ajustes da janela principal rodam,
+    e varios cadastros seguidos."""
+    abrir_filme(m('S_50_60')); abrir_sub(VIDRO)
+    passo('ajuste mono rodando: tentar cadastrar e salvar na biblioteca')
+    w.btn_fit.click()
+    for _ in range(10):
+        app.processEvents(); time.sleep(0.05)
+    acao_cadastro[0] = None
+    n0 = len(registro['mensagens'])
+    for _ in range(10):
+        w.btn_cad.click(); w.cadastrar_camada(); w.salvar_na_biblioteca()
+    app.processEvents()
+    checar(aberturas_cadastro[0] == 0, 'cadastro nao abre durante o ajuste')
+    checar(len(_msgs_desde(n0, 'Aguarde')) == 30, f'30 avisos "Aguarde" ({len(_msgs_desde(n0))} mensagens)')
+    esperar_ajuste()
+    for _ in range(20):
+        app.processEvents(); time.sleep(0.05)
+    passo('logo depois do ajuste: salvar na biblioteca e cadastrar')
+    w.btn_bib.click(); app.processEvents()
+    checar(_usuario() == ['Material teste robo'], f'salvar material da tela grava no arquivo do usuario ({_usuario()})')
+    checar(_grupo_no_combo('Material teste robo') == 'medida', 'material salvo aparece nas medidas')
+    w.btn_bib.click(); app.processEvents()
+    checar(_usuario() == ['Material teste robo'], 'salvar de novo com o mesmo nome substitui sem duplicar')
+
+    passo('empilhamento rodando: cadastro aberto antes? nao; tentar abrir')
+    abrir_filme(tm('TM81'))
+    montar_stack(['GaN (S_0_60)', 'Al0.37Ga0.63N (S_75_30)'])
+    w.btn_fit.click()
+    for _ in range(20):
+        app.processEvents(); time.sleep(0.05)
+    n0 = len(registro['mensagens'])
+    w.btn_cad.click(); app.processEvents()
+    checar(aberturas_cadastro[0] == 0 and len(_msgs_desde(n0, 'Aguarde')) == 1, 'cadastro bloqueado no empilhamento')
+    esperar_ajuste()
+    for _ in range(20):
+        app.processEvents(); time.sleep(0.05)
+    _livre('empilhamento')
+
+    passo('tres cadastros seguidos, cada um forcando a janela principal')
+    nomes = []
+    for i, amostra in enumerate(('S_0_60', 'S_75_30', 'S_100_60')):
+        def acao(dlg, amostra=amostra, i=i):
+            _cad_carregar(dlg, m(amostra), VIDRO)
+            dlg.btn_fit.click(); app.processEvents()
+            n0 = len(registro['mensagens'])
+            w.iniciar_ajuste(); w.ajuste_manual(); w.abrir_mapa_erro(); w.exportar_csv()
+            w.salvar_na_biblioteca()
+            ev = QCloseEvent(); w.closeEvent(ev)
+            resposta_pergunta[0] = QMessageBox.No
+            ev2 = QCloseEvent(); w.closeEvent(ev2)
+            resposta_pergunta[0] = QMessageBox.Yes
+            checar(not ev2.isAccepted(), f'cadastro {i}: fechar o programa pede confirmacao e Nao segura')
+            tit = [x['titulo'] for x in _msgs_desde(n0)]
+            checar(tit.count('Aguarde') == 5, f'cadastro {i}: a janela principal pede para aguardar ({tit})')
+            esperar(lambda: not dlg.ajustando(), 900, 'cadastro')
+            for _ in range(10):
+                app.processEvents(); time.sleep(0.02)
+            dlg.ed_nome.setText(f'{amostra} robo'); dlg.btn_salvar.click(); app.processEvents()
+        acao_cadastro[0] = acao
+        w.btn_cad.click(); app.processEvents()
+        nomes.append(f'{amostra} robo')
+        checar(not w.ajuste_em_andamento(), f'cadastro {i}: nada rodando depois de fechar')
+    checar(set(nomes) <= set(_usuario() or []), f'as tres camadas gravadas ({_usuario()})')
+    checar(w._dlg_cadastro is None, 'referencia ao cadastro limpa')
+    passo('empilhamento com duas camadas cadastradas')
+    abrir_filme(tm('TM80'))
+    montar_stack(['S_0_60 robo', 'S_75_30 robo'])
+    r = ajustar('TM80 com camadas cadastradas')
+    if r:
+        checar(r['materiais'] == ['S_0_60 robo', 'S_75_30 robo'], 'materiais do empilhamento corretos')
+    _livre('final')
 
 
 def c_manual_bordas():

@@ -329,6 +329,65 @@ FRASES = {
     'Ha um ajuste em andamento e ele sera perdido se a janela for fechada.':
         'A fit is running and it will be lost if the window is closed.',
     'Fechar mesmo assim?': 'Close anyway?',
+    # biblioteca de camadas, cadastro de monocamada e guia de inicio
+    '-- Monocamadas medidas (LPP e cadastradas) --': '-- Measured single layers (LPP and registered) --',
+    '-- Banco de dados (Horiba DeltaPsi2) --': '-- Database (Horiba DeltaPsi2) --',
+    'Cadastrar nova camada (monocamada medida)': 'Register new layer (measured single layer)',
+    'Ajusta o espectro de uma monocamada que voce mediu e guarda o material na lista, em "Monocamadas medidas".':
+        'Fits the spectrum of a single layer you measured and keeps the material in the list, under "Measured single layers".',
+    'Cadastrar uma nova camada': 'Registering a new layer',
+    'Cadastrar nova camada': 'Register new layer',
+    'Cadastre aqui uma monocamada que voce mediu: um filme de um so material sobre o substrato, depositado nas mesmas condicoes das amostras que vai analisar. O programa ajusta o espectro e guarda o indice (n, k) e o gap desse material. Depois ele aparece na lista do empilhamento, em "Monocamadas medidas".':
+        'Register here a single layer you measured: a film of one material on the substrate, deposited under the same conditions as the samples you will analyse. The program fits the spectrum and keeps the index (n, k) and the band gap of that material. It then shows up in the stack list, under "Measured single layers".',
+    '1. Nome da camada': '1. Layer name', '2. Espectros medidos': '2. Measured spectra',
+    '3. Ajuste': '3. Fit',
+    'ex.: ZnO sputtering 100 W': 'e.g. ZnO sputtering 100 W',
+    'Carregar monocamada (.csv)': 'Load single layer (.csv)',
+    'Carregar substrato nu (.csv)': 'Load bare substrate (.csv)',
+    'Sem substrato medido, n do substrato =': 'Without a measured substrate, substrate n =',
+    'Use o espectro do substrato nu sempre que tiver: o programa tira dele o indice e a absorcao do vidro. Se o arquivo da monocamada tiver uma 3a coluna, ela e usada como substrato.':
+        'Use the bare substrate spectrum whenever you have it: the program takes the glass index and absorption from it. If the single-layer file has a 3rd column, it is used as the substrate.',
+    'carregue a monocamada e clique AJUSTAR': 'load the single layer and click FIT',
+    'pronto para ajustar': 'ready to fit',
+    'Abrir monocamada': 'Open single layer',
+    'O ajuste desta monocamada ainda esta rodando.': 'The fit of this single layer is still running.',
+    'Carregue o espectro da monocamada primeiro.': 'Load the single-layer spectrum first.',
+    'Cadastro de camada: ajustando ': 'Layer registration: fitting ',
+    'Cadastro de camada: ': 'Layer registration: ',
+    'o ajuste nao gerou um modelo para guardar': 'the fit did not produce a model to keep',
+    'concluido: confira o grafico e clique Salvar na biblioteca': 'done: check the plot and click Save to library',
+    'erro no ajuste': 'fit error', 'erro (RMS)': 'error (RMS)', 'modelo': 'model',
+    'ERRO no ajuste do cadastro: ': 'ERROR in the registration fit: ',
+    'O ajuste da monocamada falhou. Detalhes no registro da janela principal.':
+        'The single-layer fit failed. Details in the log of the main window.',
+    'Faca o ajuste da monocamada antes de salvar.': 'Fit the single layer before saving.',
+    'Camada ja cadastrada': 'Layer already registered',
+    'Ja existe uma camada cadastrada com o nome ': 'There is already a registered layer named ',
+    'Substituir pela nova medida?': 'Replace it with the new measurement?',
+    'Ajuste ruim': 'Poor fit',
+    'O ajuste ficou com erro de ': 'The fit has an error of ',
+    'Uma camada mal ajustada vai dar empilhamentos errados.': 'A poorly fitted layer will give wrong stacks.',
+    'Salvar mesmo assim?': 'Save anyway?',
+    'Nao foi possivel gravar a biblioteca:': 'Could not write the library:',
+    ' foi cadastrada e ja aparece na lista do empilhamento, em "Monocamadas medidas".':
+        ' was registered and already shows up in the stack list, under "Measured single layers".',
+    'A camada ': 'The layer ', 'Camada ': 'Layer ',
+    ' cadastrada na biblioteca (': ' registered in the library (',
+    'O ajuste desta monocamada ainda esta rodando e nao pode ser interrompido. Feche a janela quando a barra de progresso sumir.':
+        'The fit of this single layer is still running and cannot be interrupted. Close the window when the progress bar disappears.',
+    'Digite um nome para a camada.': 'Type a name for the layer.',
+    'O nome pode ter no maximo ': 'The name can have at most ', ' caracteres.': ' characters.',
+    'Ja existe uma camada cadastrada com o nome': 'There is already a registered layer named',
+    ' ja e um material do ': ' is already a material of the ',
+    'banco de dados.': 'database.', 'laboratorio.': 'laboratory.',
+    ' Escolha outro nome.': ' Choose another name.',
+    'O ajuste nao tem um modelo de monocamada para guardar.': 'The fit has no single-layer model to keep.',
+    ': n e k de referencia do banco de dados. Um filme depositado no laboratorio pode ser diferente; se tiver uma monocamada medida do material, cadastre-a e use-a.':
+        ': reference n and k from the database. A film deposited in the lab may differ; if you have a measured single layer of the material, register it and use it.',
+    'a tabela tem k = 0 em toda a faixa (sem borda de absorcao): vale so na regiao transparente do material':
+        'the table has k = 0 over the whole range (no absorption edge): valid only in the transparent region of the material',
+    'Guia de inicio': 'Getting started', 'Nao mostrar novamente': 'Do not show again',
+    'Comecar': 'Start',
 }
 FRASES.update(MODELOS)
 

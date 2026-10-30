@@ -26,8 +26,12 @@ Use Vidro / constante so se nao houver essa medida.</p>
 Tauc-Lorentz de gap direto e Wemple-DiDomenico e escolhe pelo erro.</li>
 <li>Estrutura conhecida: desmarque a opcao e adicione os materiais da biblioteca do topo
 (ar) para o substrato. As espessuras, a escala de indice e o gap de cada camada saem do ajuste.
-Um material entra na biblioteca pelo botao <i>Salvar material na biblioteca</i>, depois do
-ajuste de uma monocamada dele.</li>
+Um material entra na biblioteca pelo botao <i>Cadastrar nova camada</i> (carrega a medida de
+uma monocamada, ajusta e salva com um nome) ou por <i>Salvar material na biblioteca</i>, depois
+do ajuste de uma monocamada dele.</li>
+<li>A lista tem dois grupos: monocamadas medidas (as do LPP e as cadastradas) e o banco de
+dados (n e k de referencia da biblioteca do DeltaPsi2, Horiba). Prefira a monocamada medida:
+o banco descreve o material de referencia, que pode ser diferente do filme depositado.</li>
 </ul>
 <h3>4 e 5. Ajuste e resultados</h3>
 <p>O registro mostra o andamento, o erro por regiao, os parametros no limite da busca e a
@@ -65,8 +69,12 @@ loaded spectrum. Use Glass / constant only if this measurement is not available.
 Tauc-Lorentz and Wemple-DiDomenico and picks the one with the lowest error.</li>
 <li>Known structure: uncheck the option and add library materials from the top (air)
 to the substrate. The thicknesses, the index scale and the gap of each layer come out of the
-fit. A material enters the library through <i>Save material to library</i>, after a
-single-layer fit of it.</li>
+fit. A material enters the library through <i>Register new layer</i> (loads the measurement
+of a single layer, fits it and saves it under a name) or through <i>Save material to library</i>,
+after a single-layer fit of it.</li>
+<li>The list has two groups: measured single layers (the LPP ones and the registered ones) and
+the database (reference n and k from the DeltaPsi2 library, Horiba). Prefer the measured layer:
+the database describes the reference material, which may differ from the deposited film.</li>
 </ul>
 <h3>4 and 5. Fit and results</h3>
 <p>The log shows the progress, the error by region, the parameters at the search bound and the
