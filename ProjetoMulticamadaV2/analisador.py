@@ -17,7 +17,23 @@ from PyQt5.QtWidgets import QApplication
 from gui.analisador_novo import Analisador
 
 
+def _excecao_sem_fechar(tipo, valor, tb):
+    """Erro inesperado dentro da interface: mostra a mensagem e continua.
+    Sem isto o PyQt5 encerra o programa inteiro na primeira excecao."""
+    import traceback
+    texto = ''.join(traceback.format_exception(tipo, valor, tb))
+    sys.stderr.write(texto)
+    try:
+        from PyQt5.QtWidgets import QMessageBox
+        if QApplication.instance() is not None:
+            QMessageBox.critical(None, 'SACFFM - erro inesperado',
+                                 f'{valor}\n\nO programa continua aberto. Detalhes:\n{texto[-1500:]}')
+    except Exception:
+        pass
+
+
 def main():
+    sys.excepthook = _excecao_sem_fechar
     # Telas com escala do Windows > 100%: sem isto o Qt5 mistura tamanhos em
     # pixel (nao escalados) com fontes em pontos (escaladas) e a janela fica
     # espremida e ilegivel. Precisa vir ANTES de criar o QApplication.
