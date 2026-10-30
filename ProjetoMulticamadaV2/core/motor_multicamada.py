@@ -105,9 +105,26 @@ def _nk_direto_tab(lam, model, p, egap):
     return nks[i] * (1 - f) + nks[i + 1] * f
 
 
+def _indice_tabela(lam, mat, n_scale=1.0, egap=None):
+    """Indice de um material do banco de dados (n e k tabelados em energia).
+    Fora da tabela vale o valor da ponta. Se 'egap' for dado e o material tiver
+    Egap estimado, a tabela inteira e deslocada em energia pela diferenca."""
+    tab = mat['tabela']
+    E_tab = np.asarray(tab['E_eV'], float)
+    E = 1239.84 / np.maximum(np.asarray(lam, float), 1e-9)
+    eg0 = mat.get('params', {}).get('Egap')
+    if egap is not None and eg0 is not None:
+        E = E - (float(egap) - float(eg0))
+    n = np.interp(E, E_tab, np.asarray(tab['n'], float))
+    k = np.interp(E, E_tab, np.asarray(tab['k'], float))
+    return n * n_scale + 1j * np.clip(k, 0.0, K_MAX)
+
+
 def _indice(lam, mat, n_scale=1.0, egap=None):
     """Indice complexo da camada. Se 'egap' for dado, sobrescreve o Egap do
     material (desloca a borda de absorcao) — usado na extracao por camada."""
+    if mat.get('tabela'):
+        return _indice_tabela(lam, mat, n_scale, egap)
     p = dict(mat['params'])
     model = mat.get('modelo', MODELO_PADRAO)
     lam = np.asarray(lam, float)
@@ -222,7 +239,7 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     faixa = [c.get('faixa') or [15.0, 1500.0] for c in camadas]
     d0 = [float(c['d0']) if c.get('d0') else float(np.sqrt(f[0] * f[1]))
           for c, f in zip(camadas, faixa)]
-    eg_ref = np.array([m['params'].get('Egap', 3.6) for m in mats], float)
+    eg_ref = np.array([(m.get('params') or {}).get('Egap', 3.6) for m in mats], float)
 
     win = WIN_NSCALE if (ajustar_indice or extrair_material) else 1e-3
     lo = [f[0] for f in faixa] + [1 - win] * nL
@@ -324,6 +341,9 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     T_fit = _tmm(lam, mats, ds, scs, egs, n_sub, k_sub, sigma, npts=13)
     egaps = [float(e) if e is not None else float(er)
              for e, er in zip(egs, eg_ref)]
+    # materiais sem Egap (Cauchy, tabela transparente): o Egap da camada nao
+    # existe e nao deve ser mostrado (o valor interno fica parado na ancora)
+    tem_gap = ['Egap' in (m.get('params') or {}) for m in mats]
     camadas_nk = []
     for mat, sc, eg in zip(mats, scs, egs):
         nk = _indice(lam, mat, sc, eg)
@@ -334,13 +354,14 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
     lim_esp = [ds[i] <= faixa[i][0] * (1 + tol) or ds[i] >= faixa[i][1] * (1 - tol)
                for i in range(nL)]
     lim_n = [abs(scs[i] - 1) >= win * (1 - tol) for i in range(nL)]
-    lim_eg = [bool(extrair_material and abs(egaps[i] - eg_ref[i]) >= DELTA_EGAP * (1 - tol))
+    lim_eg = [bool(extrair_material and tem_gap[i]
+                   and abs(egaps[i] - eg_ref[i]) >= DELTA_EGAP * (1 - tol))
               for i in range(nL)]
     no_limite = [bool(lim_esp[i] or lim_n[i] or lim_eg[i]) for i in range(nL)]
 
     erros = erro_por_regiao(lam, T_fit, T_film)
-    log("Empilhamento: " + " | ".join(f"{m['nome']}={d:.0f}nm(Eg={g:.2f})"
-                                       for m, d, g in zip(mats, ds, egaps))
+    log("Empilhamento: " + " | ".join(f"{m['nome']}={d:.0f}nm" + (f"(Eg={g:.2f})" if tg else '')
+                                       for m, d, g, tg in zip(mats, ds, egaps, tem_gap))
         + f"  | rugosidade={sigma * 100:.1f}%  | RMS total={erros['total']:.1f}%T")
     _dv = desvio_ngd(ds, scs, egs) if ngd_fr else None
     _lr = 600.0
@@ -358,7 +379,7 @@ def ajustar_multicamada(lam, T_film, n_sub, k_sub, camadas,
             'camada_fina': camada_fina, 'ngd_franjas': ngd_fr, 'ngd_desvio_pct': (None if _dv is None else _dv * TOL_NGD * 100),
             'espessuras': ds, 'n_scale': scs, 'egaps': egaps, 'T_fit': T_fit,
             'erros': erros, 'materiais': [m['nome'] for m in mats],
-            'egaps_ref': list(eg_ref), 'no_limite': no_limite,
+            'egaps_ref': list(eg_ref), 'tem_gap': tem_gap, 'no_limite': no_limite,
             'extraido': bool(extrair_material),
             'rugosidade': float(sigma), 'rugosidade_nm': float(sigma * sum(ds)),
             'camadas_nk': camadas_nk, 'lam': lam,

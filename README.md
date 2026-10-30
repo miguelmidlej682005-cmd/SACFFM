@@ -54,6 +54,18 @@ progresso e o tempo decorrido; o que mudaria o ajuste fica travado até ele term
 A interface abre em inglês; o português fica em **7. Avançado > Idioma / Language**
 (vale na próxima abertura) ou com a variável `SACFFM_LANG=pt`.
 
+Na primeira abertura aparece um guia de início. Para analisar empilhamentos, cada material
+vem da lista de camadas: monocamadas medidas (as do LPP e as que você cadastra pelo botão
+**Cadastrar nova camada**) ou o banco de dados (89 materiais da biblioteca DeltaPsi2/Horiba).
+
+### Pacote para Windows sem instalação de Python
+
+```bash
+python empacotamento/portatil/montar_portatil.py 1.1.0 saida/   # gera SACFFM_1.1.0_Windows.zip
+```
+
+O usuário extrai o zip e roda `INSTALAR.bat` (sem internet e sem administrador).
+
 ### Linha de comando
 
 ```bash

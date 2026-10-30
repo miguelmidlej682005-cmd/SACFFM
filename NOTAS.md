@@ -60,6 +60,23 @@ Uso o **GitHub Desktop** (app com botões, sem terminal). Sempre que mudar o có
 
 > Entrada mais recente em cima. Formato: **data — o que mudou (e por quê).**
 
+### 2026-10-30 — Guia de inicio, cadastro de monocamada, banco de dados e pacote para Windows
+- `gui/guia_inicial.py`: guia de inicio ao abrir o programa (banner do LPP, texto simples, caixa
+  "Nao mostrar novamente"); reabre em Outras ferramentas > Guia de inicio.
+- `gui/cadastro_camada.py`: botao "Cadastrar nova camada" no painel 3. Carrega a medida de uma
+  monocamada (e o substrato), ajusta, mostra o grafico e salva com um nome. Durante o ajuste a
+  janela trava os arquivos, mostra a barra e nao fecha; a janela principal pede para aguardar.
+- `core/biblioteca.py`: camadas em dois grupos no seletor: monocamadas medidas (LPP +
+  cadastradas, estas em %APPDATA%/SACFFM/biblioteca_usuario.json) e banco de dados
+  (`data/banco_horiba.json`, 89 materiais da biblioteca do DeltaPsi2/Horiba, gerado por
+  `data/ferramentas/gerar_banco_horiba.py`). Nomes validados, substituir pergunta, arquivo
+  corrompido e guardado como .corrompido.
+- `core/motor_multicamada.py`: camadas com n, k tabelados (`_indice_tabela`, Egap desloca a
+  tabela); material sem Egap mostra "-" (antes mostrava 3,600).
+- `empacotamento/portatil/`: `montar_portatil.py` gera SACFFM_<versao>_Windows.zip com Python
+  3.13 e as bibliotecas; o usuario extrai e roda INSTALAR.bat (sem internet nem administrador).
+- Testes: `testes/test_biblioteca.py` (6) e cenarios `cadastro` e `cadastro_durante_ajuste` no robo.
+
 ### 2026-10-30 — Interface durante o ajuste: avisos, travas e barra de progresso
 Teste pedido pelo Miguel: usar todas as funcoes com um ajuste rodando. Nada quebrava, mas
 o "Configurar modelo" feito durante o ajuste era apagado sem aviso quando o ajuste

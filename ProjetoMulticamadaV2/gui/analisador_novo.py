@@ -38,6 +38,10 @@ from gui.layer_editor import LayerEditorDialog
 from gui.simulator import SimulatorWindow
 from gui.mapa_erro import MapaErroDialog
 from gui.help_dialog import HelpDialog
+from gui.espectro_qt import ler_espectro
+from gui.cadastro_camada import CadastroCamadaDialog
+from gui.guia_inicial import GuiaInicialDialog, guia_deve_abrir
+from core import biblioteca as bib
 from workers.optimizer import OptimizationWorker
 from data.materials import MODEL_CONFIGS
 from core.motor_multicamada import carregar_biblioteca, MulticamadaWorker
@@ -111,14 +115,13 @@ class Analisador(QMainWindow):
         self.thread = None
         self.worker = None
         self.sim_win = None
+        self._dlg_cadastro = None   # janela de cadastro de camada aberta (tem ajuste proprio)
         # True quando os dados mudaram durante um ajuste: o resultado que chegar
         # e de dados antigos e sera descartado (senao seria desenhado sobre o novo)
         self._descartar_ajuste = False
         self._sub_3a_coluna = False   # substrato veio da 3a coluna do filme
-        try:
-            self.biblioteca = carregar_biblioteca()
-        except Exception:
-            self.biblioteca = []
+        # monocamadas medidas (LPP + cadastradas) e banco de dados (core/biblioteca.py)
+        self.biblioteca = bib.carregar_tudo()
 
         self._montar()
 
@@ -221,13 +224,18 @@ class Analisador(QMainWindow):
         gc.addWidget(info)
         hcam = QHBoxLayout()
         self.combo_mat = QComboBox()
-        for m in self.biblioteca:
-            self.combo_mat.addItem(m['nome'], m)
+        self.combo_mat.setMaxVisibleItems(25)
+        self._preencher_combo_mat()
         hcam.addWidget(self.combo_mat, 1)
         self.btn_addc = QPushButton('Adicionar')
         self.btn_addc.clicked.connect(self.adicionar_camada)
         hcam.addWidget(self.btn_addc)
         gc.addLayout(hcam)
+        self.btn_cad = QPushButton('Cadastrar nova camada (monocamada medida)')
+        self.btn_cad.setToolTip('Ajusta o espectro de uma monocamada que voce mediu e guarda '
+                                'o material na lista, em "Monocamadas medidas".')
+        self.btn_cad.clicked.connect(self.cadastrar_camada)
+        gc.addWidget(self.btn_cad)
         self.lista_cam = QListWidget()
         self.lista_cam.setDragDropMode(QAbstractItemView.InternalMove)
         self.lista_cam.setMinimumHeight(110)
@@ -317,6 +325,7 @@ class Analisador(QMainWindow):
         menu.addAction('Laboratorio Virtual', self.abrir_lab_virtual)
         menu.addAction('Mapa de Erro', self.abrir_mapa_erro)
         menu.addSeparator()
+        menu.addAction('Guia de inicio', self.abrir_guia)
         menu.addAction('Ajuda (guia de uso)', self.abrir_ajuda)
         self.btn_tools.setMenu(menu)
         g6.addWidget(self.btn_tools)
@@ -366,28 +375,7 @@ class Analisador(QMainWindow):
     # ── Dados ───────────────────────────────────────────────────────────
     def _ler_espectro(self, path, tipo):
         """Le e valida um espectro. Devolve o array ou None (com aviso na tela)."""
-        nome = os.path.basename(path)
-        try:
-            d = carregar_csv(path)
-        except Exception as e:
-            QMessageBox.critical(self, 'Erro', f'Falha ao ler o {tipo}:\n{e}')
-            return None
-        ok, msg, em_fracao = validar_espectro(d, nome)
-        if not ok:
-            QMessageBox.critical(self, 'Arquivo invalido', msg)
-            self.log(f'{tipo.capitalize()} recusado: {nome} ({len(d)} pontos validos).')
-            return None
-        if em_fracao and QMessageBox.question(
-                self, 'Transmitancia em fracao?',
-                f'Em "{nome}" a transmitancia vai so ate {np.nanmax(d[:, 1]):.2f}. '
-                'O programa espera porcentagem (0 a 100).\n\nMultiplicar por 100?') \
-                == QMessageBox.Yes:
-            d = d.copy(); d[:, 1] *= 100.0
-            self.log(f'{nome}: transmitancia convertida de fracao para %.')
-        elif msg:
-            QMessageBox.warning(self, 'Atencao', f'"{nome}": {msg}. Confira o arquivo.')
-            self.log(f'Aviso em {nome}: {msg}.')
-        return d
+        return ler_espectro(self, path, tipo, self.log)
 
     def _dados_mudaram(self, o_que):
         """Chamado quando filme ou substrato mudam: um ajuste em andamento
@@ -480,10 +468,10 @@ class Analisador(QMainWindow):
         """Dispara o ajuste numa QThread: MotorWorker (amostra desconhecida, 1 camada)
         ou MulticamadaWorker (empilhamento montado pelo usuario).
         """
+        if self._aguarde_ajuste('Um novo ajuste'):
+            return
         if self.data_film is None:
             QMessageBox.warning(self, 'Atencao', 'Carregue um filme primeiro.')
-            return
-        if self._aguarde_ajuste('Um novo ajuste'):
             return
         lam = self.data_film[:, 0]
         T_film = self.data_film[:, 1] / 100.0
@@ -534,6 +522,59 @@ class Analisador(QMainWindow):
         return [self.lista_cam.item(i).data(Qt.UserRole)
                 for i in range(self.lista_cam.count())]
 
+    def _preencher_combo_mat(self, selecionar=None):
+        """Lista os materiais em dois grupos, cada um com um titulo que nao pode
+        ser escolhido: monocamadas medidas (LPP e cadastradas) e banco de dados."""
+        self.combo_mat.blockSignals(True)
+        self.combo_mat.clear()
+        grupos = [('Monocamadas medidas (LPP e cadastradas)',
+                   [m for m in self.biblioteca if m.get('grupo') != bib.GRUPO_BANCO]),
+                  ('Banco de dados (Horiba DeltaPsi2)',
+                   [m for m in self.biblioteca if m.get('grupo') == bib.GRUPO_BANCO])]
+        primeiro = None
+        for titulo, mats in grupos:
+            if not mats:
+                continue
+            if self.combo_mat.count():
+                self.combo_mat.insertSeparator(self.combo_mat.count())
+            self.combo_mat.addItem(f'-- {titulo} --')
+            item = self.combo_mat.model().item(self.combo_mat.count() - 1)
+            item.setEnabled(False)
+            for m in mats:
+                self.combo_mat.addItem(m['nome'], m)
+                i = self.combo_mat.count() - 1
+                dica = m.get('fonte', '')
+                if m.get('aviso'):
+                    dica += '\n' + m['aviso']
+                if dica:
+                    self.combo_mat.setItemData(i, tr(dica), Qt.ToolTipRole)
+                if primeiro is None:
+                    primeiro = i
+                if selecionar is not None and m['nome'] == selecionar:
+                    primeiro = i
+                    selecionar = None
+        if primeiro is not None:
+            self.combo_mat.setCurrentIndex(primeiro)
+        self.combo_mat.blockSignals(False)
+
+    def _recarregar_biblioteca(self, selecionar=None):
+        """Le de novo os arquivos da biblioteca e atualiza o seletor."""
+        self.biblioteca = bib.carregar_tudo()
+        self._preencher_combo_mat(selecionar)
+
+    def cadastrar_camada(self):
+        """Abre o cadastro de uma monocamada medida (gui/cadastro_camada.py)."""
+        if self._aguarde_ajuste('Cadastrar uma nova camada'):
+            return
+        dlg = CadastroCamadaDialog(self, log=self.log)
+        self._dlg_cadastro = dlg
+        try:
+            dlg.exec_()
+        finally:
+            self._dlg_cadastro = None
+        if dlg.material_salvo:
+            self._recarregar_biblioteca(selecionar=dlg.material_salvo['nome'])
+
     def adicionar_camada(self):
         """Adiciona ao empilhamento o material escolhido na biblioteca."""
         m = self.combo_mat.currentData()
@@ -544,6 +585,12 @@ class Analisador(QMainWindow):
         it = QListWidgetItem(rot)
         it.setData(Qt.UserRole, {'material': m, 'faixa': faixa})
         self.lista_cam.addItem(it)
+        if m.get('grupo') == bib.GRUPO_BANCO:
+            self.log(f'{m["nome"]}: n e k de referencia do banco de dados. Um filme '
+                     'depositado no laboratorio pode ser diferente; se tiver uma monocamada '
+                     'medida do material, cadastre-a e use-a.')
+            if m.get('aviso'):
+                self.log(f'  [!] {m["nome"]}: {m["aviso"]}.')
 
     def remover_camada(self):
         """Remove as camadas selecionadas do empilhamento."""
@@ -553,7 +600,7 @@ class Analisador(QMainWindow):
     def _egap_biblioteca(self, nome):
         """Egap do material (por nome) na biblioteca; None se nao achar."""
         try:
-            for m in carregar_biblioteca():
+            for m in self.biblioteca:
                 if m.get('nome') == nome:
                     return m.get('params', {}).get('Egap')
         except Exception:
@@ -593,6 +640,8 @@ class Analisador(QMainWindow):
             ' / '.join(mark(i, f'{d:.0f}') for i, d in enumerate(r['espessuras'])))
         # Egap EXTRAIDO de cada camada (ancorado); '*' = encostou no limite (baixa confianca)
         egaps = r.get('egaps') or [self._egap_biblioteca(m) for m in r['materiais']]
+        tg = r.get('tem_gap') or [True] * len(egaps)
+        egaps = [g if (i >= len(tg) or tg[i]) else None for i, g in enumerate(egaps)]
         self._campos['egap'].setText(
             ' / '.join(mark(i, f'{g:.3f}') if g is not None else '-'
                        for i, g in enumerate(egaps)))
@@ -626,7 +675,10 @@ class Analisador(QMainWindow):
 
     # ── Interface durante o ajuste ──────────────────────────────────────
     def ajuste_em_andamento(self):
-        """True enquanto um ajuste (automatico, empilhamento ou manual) roda."""
+        """True enquanto um ajuste (automatico, empilhamento, manual ou o do
+        cadastro de camada) roda."""
+        if self._dlg_cadastro is not None and self._dlg_cadastro.ajustando():
+            return True
         return self.thread is not None and self.thread.isRunning()
 
     def _aguarde_ajuste(self, acao):
@@ -719,11 +771,9 @@ class Analisador(QMainWindow):
         self.desenhar()
 
     def salvar_na_biblioteca(self):
-        """Grava o material da monocamada ajustada em data/biblioteca_materiais.json.
+        """Guarda a monocamada ajustada na biblioteca do usuario (core/biblioteca.py).
         Usa o ajuste HOMOGENEO (o motor multicamada trata cada camada como homogenea)."""
-        import json
         from PyQt5.QtWidgets import QInputDialog
-        from core.motor_multicamada import caminho_biblioteca
         r = self.resultado or {}
         pb = r.get('para_biblioteca')
         if self._aguarde_ajuste('Salvar na biblioteca'):
@@ -736,34 +786,27 @@ class Analisador(QMainWindow):
         nome = (nome or '').strip()
         if not ok or not nome:
             return
-        path = caminho_biblioteca()
-        try:
-            with open(path, encoding='utf-8') as f:
-                d = json.load(f)
-        except Exception:
-            d = {'materiais': []}
-        mats = d.setdefault('materiais', [])
-        if any(m.get('nome') == nome for m in mats):
+        erro = bib.validar_nome(nome, self.biblioteca)
+        substituir = False
+        if erro and any(m.get('origem') == 'usuario' and m['nome'].strip().lower() == nome.lower()
+                        for m in self.biblioteca):
             if QMessageBox.question(self, 'Biblioteca', f'"{nome}" ja existe. Substituir?') \
                     != QMessageBox.Yes:
                 return
-            mats[:] = [m for m in mats if m.get('nome') != nome]
-        p = {k: float(v) for k, v in pb['params'].items()
-             if k not in ('_modelo', 'espessura', 'grad_n')}
-        mats.append({'nome': nome, 'modelo': pb['modelo'], 'params': p,
-                     'espessura_nm': round(float(pb['params'].get('espessura', 0))),
-                     'faixa_nm': [20, 2000], 'fonte': 'GUI',
-                     'rms_calibracao': round(float(pb['rms']), 2)})
+            substituir, erro = True, ''
+        if erro:
+            QMessageBox.warning(self, 'Biblioteca', erro)
+            return
         try:
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(d, f, ensure_ascii=False, indent=1)
+            mat = bib.material_de_ajuste(nome, r, fonte='medida: ' + self.lbl_film.text().split('  (')[0])
+            bib.salvar_material(mat, substituir=substituir)
+        except ValueError as e:
+            QMessageBox.warning(self, 'Biblioteca', str(e))
+            return
         except Exception as e:
             QMessageBox.critical(self, 'Erro', f'Nao foi possivel salvar o arquivo (ele esta aberto em outro programa, como o Excel, ou a pasta nao permite gravar?):\n{e}')
             return
-        self.biblioteca = mats
-        self.combo_mat.clear()
-        for m in mats:
-            self.combo_mat.addItem(m['nome'], m)
+        self._recarregar_biblioteca(selecionar=nome)
         self.log(f'Material "{nome}" salvo na biblioteca ({pb["modelo"]}, RMS {pb["rms"]:.2f} %T).')
 
     def _mostrar_resultado(self, r):
@@ -841,6 +884,8 @@ class Analisador(QMainWindow):
             ns = r.get('n_scale', [1.0] * len(r['materiais']))
             nk = r.get('camadas_nk', [])
             egaps = r.get('egaps', [None] * len(r['materiais']))
+            tg = r.get('tem_gap') or [True] * len(egaps)
+            egaps = [g if (i >= len(tg) or tg[i]) else None for i, g in enumerate(egaps)]
             egref = r.get('egaps_ref', [None] * len(r['materiais']))
             flags = r.get('no_limite', [False] * len(r['materiais']))
             for i, (nome, d, sc) in enumerate(zip(r['materiais'], r['espessuras'], ns)):
@@ -898,14 +943,14 @@ class Analisador(QMainWindow):
 
     def ajuste_manual(self):
         """Ajuste com o modelo e as travas escolhidos no editor (OptimizationWorker)."""
+        if self._aguarde_ajuste('O ajuste manual'):
+            return
         if self.data_film is None:
             QMessageBox.warning(self, 'Atencao', 'Carregue um filme primeiro.')
             return
         if not self.layers:
             QMessageBox.information(self, 'Info',
                 'Configure um modelo antes (Outras ferramentas -> Configurar modelo / travar parametros).')
-            return
-        if self._aguarde_ajuste('O ajuste manual'):
             return
         lam = self.data_film[:, 0]
         T_film = self.data_film[:, 1] / 100.0
@@ -1017,7 +1062,10 @@ class Analisador(QMainWindow):
             params[f'n_scale{i + 1}'] = float(r['n_scale'][i])
             rotulos[f'n_scale{i + 1}'] = f'escala de n{i + 1} - {nome}'
         if extraido:
+            tg = r.get('tem_gap') or [True] * nL
             for i, nome in enumerate(r['materiais']):
+                if not tg[i]:
+                    continue        # material sem Egap: eixo sem efeito no mapa
                 params[f'Egap_{i + 1}'] = float(r['egaps'][i])
                 rotulos[f'Egap_{i + 1}'] = f'Egap{i + 1} - {nome} (eV)'
         params['rugosidade'] = float(r.get('rugosidade') or 0.0)
@@ -1027,9 +1075,22 @@ class Analisador(QMainWindow):
             """T do empilhamento para o dict de parametros p do mapa (d, n_scale, Egap, rugosidade)."""
             ds = [p[f'd{i + 1}'] for i in range(nL)]
             scs = [p[f'n_scale{i + 1}'] for i in range(nL)]
-            egs = ([p[f'Egap_{i + 1}'] for i in range(nL)] if extraido else [None] * nL)
+            egs = ([p.get(f'Egap_{i + 1}') for i in range(nL)] if extraido else [None] * nL)
             return _tmm(lam, mats, ds, scs, egs, ns, ks, max(0.0, p['rugosidade']), npts=7)
         return params, rotulos, sim
+
+    def abrir_guia(self):
+        """Abre o guia de inicio (o mesmo que aparece ao abrir o programa)."""
+        try:
+            GuiaInicialDialog(self).exec_()
+        except Exception as ex:
+            QMessageBox.critical(self, 'Erro', str(ex))
+
+    def mostrar_guia_se_preciso(self):
+        """Na abertura: mostra o guia, a menos que o usuario tenha marcado
+        'Nao mostrar novamente'."""
+        if guia_deve_abrir():
+            self.abrir_guia()
 
     def abrir_ajuda(self):
         """Abre a janela de ajuda."""

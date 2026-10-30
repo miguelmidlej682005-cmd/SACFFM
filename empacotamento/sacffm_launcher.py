@@ -206,6 +206,8 @@ def main():
     win = Analisador()
     win.show()
     _fechar_splash()
+    from PyQt5.QtCore import QTimer
+    QTimer.singleShot(0, win.mostrar_guia_se_preciso)
     sys.exit(app.exec_())
 
 

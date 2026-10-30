@@ -70,11 +70,12 @@ def resumo_empilhamento(r, arquivo=None, origem=None, tempo_s=None):
         'runtime_s': tempo_s,
         'rms_pct': renomear(r['erros']),
         'layers': [{'material': m, 'thickness_nm': float(dd), 'n_scale': float(s),
-                    'Eg_eV': float(g), 'Eg_library_eV': float(g0),
+                    'Eg_eV': float(g) if tg else None, 'Eg_library_eV': float(g0) if tg else None,
                     'at_search_bound': bool(nl), 'too_thin': bool(cf)}
-                   for m, dd, s, g, g0, nl, cf in zip(r['materiais'], r['espessuras'],
-                                                      r['n_scale'], r['egaps'], r['egaps_ref'],
-                                                      r['no_limite'], r['camada_fina'])],
+                   for m, dd, s, g, g0, nl, cf, tg in zip(
+                       r['materiais'], r['espessuras'], r['n_scale'], r['egaps'], r['egaps_ref'],
+                       r['no_limite'], r['camada_fina'],
+                       r.get('tem_gap') or [True] * len(r['materiais']))],
         'roughness_fraction': r['rugosidade'], 'roughness_nm': r['rugosidade_nm'],
         'fringe_optical_thickness_deviation_pct': r.get('ngd_desvio_pct'),
         'substrate_cutoff_eV': r.get('E_corte_sub'),

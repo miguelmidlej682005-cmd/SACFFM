@@ -52,6 +52,9 @@ def main():
     from gui.analisador_novo import Analisador
     win = Analisador()
     win.show()
+    # guia de inicio (a menos que o usuario tenha marcado 'Nao mostrar novamente')
+    from PyQt5.QtCore import QTimer
+    QTimer.singleShot(0, win.mostrar_guia_se_preciso)
     codigo = app.exec_()
     # janela fechada no meio de um ajuste: a conta nao pode ser interrompida
     # dentro do scipy, entao sai direto em vez de esperar por ela

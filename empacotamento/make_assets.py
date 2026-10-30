@@ -5,6 +5,7 @@ make_assets.py - gera as imagens do executavel e do instalador.
 
 Saidas (na pasta --saida):
     splash.png          tela de carregamento do PyInstaller (720 x 400)
+    banner_lpp.png      banner do guia de inicio (copiar para ProjetoMulticamadaV2/gui)
     sacffm.ico          icone do programa (16 a 256 px)
     wizard_grande*.bmp  imagem lateral do instalador Inno Setup (100% e 200%)
     wizard_pequena*.bmp icone do canto do instalador (100% e 200%)
@@ -100,6 +101,34 @@ def splash(logo_ita, logo_lpp, destino):
     im.save(destino)
 
 
+def banner(logo_ita, logo_lpp, destino):
+    """Banner do topo do guia de inicio (gui/banner_lpp.png): faixa azul do LPP
+    com o prisma e o nome do programa, e rodape branco com as logos. Gerado em
+    escala 2x para ficar nitido em telas com escala do Windows acima de 100%."""
+    E = 2
+    W, H, RODAPE = 760 * E, 168 * E, 52 * E
+    im = Image.new('RGB', (W, H), AZUL)
+    d = ImageDraw.Draw(im, 'RGBA')
+    prisma(d, 92 * E, 58 * E, 64 * E, largura=2 * E, raio_esp=60 * E)
+    d.text((196 * E, 22 * E), 'SACFFM', font=fonte(38 * E), fill=BRANCO)
+    d.text((198 * E, 72 * E), 'Software de Análise e Caracterização de Filmes Finos Multicamadas',
+           font=fonte(13 * E), fill=(220, 230, 242))
+    d.rectangle([0, H - RODAPE, W, H], fill=BRANCO)
+    d.line([(0, H - RODAPE), (W, H - RODAPE)], fill=(214, 221, 230), width=E)
+    x = 18 * E
+    for logo in (logo_ita, logo_lpp):
+        if logo is None:
+            continue
+        l = cabe(logo, 120 * E, RODAPE - 16 * E)
+        im.paste(l, (x, H - RODAPE + (RODAPE - l.height) // 2), l)
+        x += l.width + 16 * E
+    d.text((x + 4 * E, H - RODAPE + 9 * E), 'Laboratório de Plasmas e Processos',
+           font=fonte(13 * E), fill=AZUL)
+    d.text((x + 4 * E, H - RODAPE + 28 * E), 'Instituto Tecnológico de Aeronáutica',
+           font=fonte(11 * E), fill=CINZA)
+    im.save(destino, optimize=True)
+
+
 def icone(destino_ico):
     S = 1024
     im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
@@ -143,6 +172,7 @@ def main():
     if lpp is None:
         print('aviso: logo do LPP nao encontrada; splash so com a logo do ITA', file=sys.stderr)
     splash(ita, lpp, os.path.join(a.saida, 'splash.png'))
+    banner(ita, lpp, os.path.join(a.saida, 'banner_lpp.png'))
     ic = icone(os.path.join(a.saida, 'sacffm.ico'))
     ic.resize((256, 256), Image.LANCZOS).save(os.path.join(a.saida, 'sacffm_256.png'))
     wizard(ic, a.saida)
