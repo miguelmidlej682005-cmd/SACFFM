@@ -1,152 +1,139 @@
 # SACFFM
 
-**Software de Análise e Caracterização de Filmes Finos Multicamadas.**
+**Software for the Analysis and Characterization of Multilayer Thin Films**
+(Software de Análise e Caracterização de Filmes Finos Multicamadas)
 
-Programa em Python, com interface gráfica, que extrai espessura, índice de
-refração (n, k), coeficiente de absorção e bandgap de filmes finos a partir de
-**um único espectro de transmitância** (UV-Vis-NIR). Funciona para monocamadas
-de composição desconhecida e para empilhamentos de várias camadas, e deixa
-explícito o que a transmitância consegue ou não determinar.
+SACFFM extracts the thickness, the refractive index n, the extinction
+coefficient k, the absorption coefficient and the band gap of thin films from a
+single UV-Vis-NIR transmittance spectrum. It handles single layers of unknown
+composition and stacks of several layers, and it reports what the transmittance
+can and cannot determine (parameters at a search bound, regions where n, k and
+alpha are extrapolated, gaps beyond the substrate cutoff). Every fitted
+parameter comes with a 1-sigma uncertainty.
 
-Desenvolvido na Iniciação Científica no Laboratório de Plasmas e Processos
-(LPP) do Instituto Tecnológico de Aeronáutica (ITA), com orientação do
-Prof. Douglas Leite. Validado em filmes de GaN e AlGaN crescidos por
-*magnetron sputtering* reativo.
+It was developed at the Laboratório de Plasmas e Processos (LPP), Instituto
+Tecnológico de Aeronáutica (ITA), Brazil, and validated on GaN and AlGaN films
+grown by reactive magnetron sputtering.
 
-## O que o programa faz
+License: MIT (see `LICENSE`). Program language: Python 3.
 
-- **Monocamada desconhecida:** testa vários modelos de dispersão (Cauchy,
-  Tauc-Lorentz, Tauc-Lorentz de gap direto, Wemple-DiDomenico) e escolhe o de
-  menor erro. A pré-análise de Swanepoel fornece o chute inicial de espessura,
-  índice e gap, sem precisar de gabarito.
-- **Empilhamento (multicamada):** o usuário informa a sequência de materiais
-  (topo → substrato) a partir de uma biblioteca calibrada em monocamadas. O
-  ajuste determina a espessura de cada camada e, de forma ancorada, o índice e
-  o gap. A espessura óptica total medida no espaçamento das franjas é usada
-  como restrição física.
-- **Física:** matriz de transferência (Abelès/Macleod), substrato espesso,
-  incoerente e absorvente, cauda de Urbach, não-uniformidade de espessura e
-  gradiente de índice opcional.
-- **Diagnóstico:** incerteza de cada parâmetro (covariância do Jacobiano), erro RMS por região (borda, visível, NIR), aviso de
-  parâmetro no limite da busca, trechos em que n/k/α são extrapolação e corte
-  do substrato (gap não determinável).
-- **Ferramentas:** mapa de erro 2D com cortes 1D, laboratório virtual
-  (simulação com sliders), ajuste manual com parâmetros travados, exportação de
-  dados (CSV) e figuras (PNG/PDF).
+## Contents of this package
 
-## Como rodar
+| File / folder | Description |
+|---|---|
+| `README.md` | This file: contents, installation, running, example and tests. |
+| `LICENSE` | MIT license. |
+| `requirements.txt` | Python packages needed by the program (numpy, scipy, matplotlib, PyQt5) and by the test suite (pytest, tmm). |
+| `main.py` | Entry point of the graphical interface (`python main.py`). |
+| `run_SACFFM.bat` | Windows shortcut that runs `python main.py` from the program folder. |
+| `cli.py` | Command-line interface: single-layer fit, stack fit and material list, with JSON/CSV output. No graphical interface needed. |
+| `docs/USER_MANUAL.md` | User manual: structure of the program, installation, the graphical interface, the command line, input and output formats. |
+| `core/` | Physics and fitting engines (no interface code). |
+| `core/physics.py` | Dispersion models (Cauchy, Wemple-DiDomenico, Tauc-Lorentz, direct-gap Tauc-Lorentz, Drude) and the transfer matrix of a film stack on a thick substrate. |
+| `core/fit_engine.py` | Automatic single-layer fit: tests the dispersion models and keeps the one with the lowest error; Urbach tail, thickness spread and optional index gradient. |
+| `core/multilayer_engine.py` | Fit of a known stack built from library materials (thickness of each layer, anchored index scale and gap, roughness). |
+| `core/pre_analysis.py` | Swanepoel envelope pre-analysis: initial thickness, index and gap without user input. |
+| `core/fringes.py` | Model-free total optical thickness from the fringe spacing (constraint for the stack fit). |
+| `core/substrate.py` | Thick, incoherent and absorbing substrate derived from the measured bare-substrate spectrum. |
+| `core/preprocess.py` | Resampling of the spectrum on a grid uniform in photon energy. |
+| `core/uncertainty.py` | Covariance and SVD of the Jacobian at the solution; 1-sigma uncertainties. |
+| `core/reader.py` | Reading and validation of spectrum files (CSV/TXT, nm or eV, decimal point or comma). |
+| `core/output.py` | Fit result as a dictionary for the JSON output (shared by the command line and the interface export). |
+| `core/language.py` | Portuguese/English translation table of the interface and messages. |
+| `core/library.py` | Material library: LPP reference layers, layers registered by the user and the n,k database. |
+| `data/materials.py` | Parameters, default values and bounds of each dispersion model. |
+| `data/materials_library.json` | Calibrated library of the LPP reference single layers (GaN and AlGaN). |
+| `data/horiba_database.json` | Tabulated n and k of reference materials (DeltaPsi2 library, Horiba). |
+| `data/tools/build_horiba_database.py` | Script that generated `horiba_database.json` from the DeltaPsi2 `.ref` files (not needed to run the program). |
+| `gui/` | Graphical interface (PyQt5 + matplotlib). |
+| `gui/main_window.py` | Main window: data loading, substrate, sample stack, fit, results, plots and export. |
+| `gui/layer_registration.py` | Window to register a measured single layer in the user library. |
+| `gui/layer_editor.py` | Layer editor (model, parameter bounds and locks) for the manual fit. |
+| `gui/error_map.py` | 2D error map with 1D cuts around the fitted point. |
+| `gui/simulator.py` | Virtual laboratory: transmittance, n, k and alpha of a layer as the parameters are moved with sliders. |
+| `gui/help_dialog.py` | Help window (user guide inside the program). |
+| `gui/start_guide.py` | Start guide shown when the program opens. |
+| `gui/spectrum_loader.py` | Spectrum loading with on-screen warnings. |
+| `gui/language_qt.py` | Applies the translation to the Qt widgets and plots. |
+| `gui/banner_lpp.png` | Banner image of the start guide. |
+| `workers/optimizer.py` | Generic optimizer used by the manual fit (differential evolution + TRF). |
+| `tests/` | Test suite (pytest). |
+| `tests/test_forward_model.py` | Forward model: analytic cases, comparison with the independent `tmm` package (1 to 4 layers), numerical Kramers-Kronig against the closed form. |
+| `tests/test_library.py` | Material library, user registration and use of a database layer in a stack fit. |
+| `tests/test_cli_language.py` | File reading, translation and an end-to-end command-line fit of a synthetic spectrum. |
+| `example/single_layer/` | Complete single-layer example: input `A10.csv` (Al0.07Ga0.93N film on glass) and `glass.csv` (bare substrate); output `result.json` and `curves.csv`. |
+| `example/stack/` | Complete stack example: input `E2.csv` (GaN on Al0.07Ga0.93N; third column = bare substrate); output `result.json` and `curves.csv`. |
 
-Requer Python 3.9 ou mais recente.
+## Installation
+
+Requires Python 3.9 or newer (tested with Python 3.13 on Windows 11).
 
 ```bash
-cd ProjetoMulticamadaV2
+python -m venv venv
+# Windows:  venv\Scripts\activate      Linux/macOS:  source venv/bin/activate
 pip install -r requirements.txt
-python analisador.py        # ou: python main.py
 ```
 
-No Windows também dá para abrir com dois cliques em `abrir_SACFFM.bat`.
+Versions used in the tests of this package: numpy 2.5.5, scipy 1.18.1,
+matplotlib 3.11.2, PyQt5 5.15.11, pytest 9.2.0, tmm 0.2.0.
 
-Uso básico: **Carregar filme** (CSV com λ em nm ou E em eV e %T), **Carregar
-substrato** (espectro do substrato nu), marcar **Amostra desconhecida** (ou
-montar o empilhamento) e clicar em **Ajustar**. Durante o ajuste uma barra mostra o
-progresso e o tempo decorrido; o que mudaria o ajuste fica travado até ele terminar.
+## Running
 
-A interface abre em inglês; o português fica em **7. Avançado > Idioma / Language**
-(vale na próxima abertura) ou com a variável `SACFFM_LANG=pt`.
-
-Na primeira abertura aparece um guia de início. Para analisar empilhamentos, cada material
-vem da lista de camadas: monocamadas medidas (as do LPP e as que você cadastra pelo botão
-**Cadastrar nova camada**) ou o banco de dados (89 materiais da biblioteca DeltaPsi2/Horiba).
-
-### Pacote para Windows sem instalação de Python
+Graphical interface (from the program folder):
 
 ```bash
-python empacotamento/portatil/montar_portatil.py 1.1.0 saida/   # gera SACFFM_1.1.0_Windows.zip
+python main.py
 ```
 
-O usuário extrai o zip e roda `INSTALAR.bat` (sem internet e sem administrador).
+On Windows, double-clicking `run_SACFFM.bat` does the same. The interface opens
+in English; Portuguese is selected in **7. Advanced > Language / Idioma** or with
+the environment variable `SACFFM_LANG=pt`.
 
-### Linha de comando
+Command line:
 
 ```bash
-python cli.py materials                                   # lista a biblioteca
-python cli.py fit filme.csv --substrate vidro.csv --out resultado.json --curves curvas.csv
-python cli.py stack TM79.csv --layers GaN Al0.07 --out resultado.json
+python cli.py materials
+python cli.py fit  film.csv --substrate glass.csv --out result.json --curves curves.csv
+python cli.py stack stack.csv --layers "GaN (S_0_60)" "Al0.07Ga0.93N (S_75_90)" --out result.json
+python cli.py --help
 ```
 
-A saída é um JSON com os parâmetros, o erro por região, os avisos e a incerteza 1σ.
+See `docs/USER_MANUAL.md` for the full description.
 
-## Testes
+## Test run (example input and output)
+
+Single layer (sample A10 of the paper, about 1 min):
 
 ```bash
-cd ProjetoMulticamadaV2
-pip install pytest tmm
-python -m pytest testes
+cd example/single_layer
+python ../../cli.py fit A10.csv --substrate glass.csv --out result.json --curves curves.csv
 ```
 
-Os testes conferem o modelo direto em casos analíticos, contra o pacote
-independente `tmm` e o Kramers-Kronig numérico contra a forma fechada, além da
-leitura de arquivos, da tradução e da linha de comando.
+Expected result (`result.json`): Tauc-Lorentz model, thickness 790.4 ± 12.7 nm,
+n(633 nm) = 2.211 ± 0.035, Tauc gap 3.626 ± 0.023 eV, total RMS 0.92 %T.
+The search is seeded, so the same numbers are obtained on every run with the
+package versions above.
 
-O robô de `testes/estresse/robo.py` usa a interface de verdade (sem tela) e clica em
-tudo, inclusive durante um ajuste:
+Stack (sample E2, GaN on Al0.07Ga0.93N, about 3 min):
 
 ```bash
-QT_QPA_PLATFORM=offscreen python testes/estresse/robo.py . forcar_simultaneo saida.json
+cd example/stack
+python ../../cli.py stack E2.csv --layers "GaN (S_0_60)" "Al0.07Ga0.93N (S_75_90)" --out result.json --curves curves.csv
 ```
 
-## Estrutura do código
+The third column of `E2.csv` is the bare substrate, so `--substrate` is not needed.
 
-```
-ProjetoMulticamadaV2/
-├── analisador.py            ponto de entrada da interface atual
-├── main.py                  atalho para analisador.py
-├── main_antigo.py           interface antiga (mantida para consulta)
-├── cli.py                   linha de comando (ajuste sem interface, saída em JSON)
-├── core/                    física e motores de ajuste (sem interface)
-│   ├── physics.py           modelos de dispersão e matriz de transferência
-│   ├── motor_ajuste.py      ajuste automático de monocamada
-│   ├── motor_multicamada.py ajuste de empilhamento
-│   ├── pre_analysis.py      pré-análise de Swanepoel (chute inicial)
-│   ├── incerteza.py         incerteza por parâmetro (Jacobiano)
-│   ├── leitura.py           leitura e validação dos arquivos de espectro
-│   ├── saida.py             resumo em JSON (linha de comando e exportação)
-│   ├── idioma.py            tabela de tradução português/inglês
-│   ├── franjas.py           espessura óptica pelas franjas
-│   ├── substrato.py         substrato incoerente e absorvente
-│   ├── preprocess.py        reamostragem em energia
-│   └── recipes.py           receitas por fases (interface antiga)
-├── data/
-│   ├── materials.py         modelos e limites dos parâmetros
-│   └── biblioteca_materiais.json  biblioteca calibrada (GaN/AlGaN)
-├── gui/                     janelas PyQt5
-│   ├── analisador_novo.py   janela principal atual
-│   ├── mapa_erro.py         mapa de erro
-│   ├── simulator.py         laboratório virtual
-│   ├── layer_editor.py      editor de camada
-│   ├── idioma_qt.py         aplica a tradução aos textos da tela
-│   └── ...                  janelas da interface antiga
-├── workers/optimizer.py     otimizadores da interface antiga
-├── testes/                  testes automaticos (python -m pytest testes)
-├── verificacao/             scripts das analises de validacao do artigo
-└── experimental/            testes de modelos (não usados pela interface)
+## Tests
+
+```bash
+python -m pytest tests
 ```
 
-Os motores de `core/` funcionam sem interface gráfica, por exemplo:
+19 tests; about 6 minutes on a laptop (the end-to-end and stack tests run real fits).
 
-```python
-from core.motor_ajuste import ajustar_auto
-r = ajustar_auto(lam_nm, T_filme, n_sub, k_sub)
-print(r['modelo'], r['params']['espessura'], r['params']['Egap'])
-```
+## Input data format
 
-## Referências principais
-
-- R. Swanepoel, *J. Phys. E* 16 (1983) 1214.
-- G. E. Jellison Jr., F. A. Modine, *Appl. Phys. Lett.* 69 (1996) 371 (Tauc-Lorentz).
-- H. A. Macleod, *Thin-Film Optical Filters* (matriz de transferência).
-- Horta et al., *Surfaces and Interfaces* 40 (2023) 103023 (amostras de referência de AlGaN).
-
-## Licença
-
-MIT. Veja [LICENSE](LICENSE).
+Two numeric columns: wavelength in nm (or photon energy in eV) and
+transmittance in % (0-1 is detected and converted). Comma, semicolon, tab or
+space separators, decimal point or comma, and text header lines are accepted.
+A third column, if present, is taken as the bare-substrate transmittance.

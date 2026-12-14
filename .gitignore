@@ -35,3 +35,6 @@ data/Downloads/
 
 # saidas temporarias do robo de testes de estresse
 ProjetoMulticamadaV2/testes/estresse/tmp_*/
+
+# pytest
+.pytest_cache/

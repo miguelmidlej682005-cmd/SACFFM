@@ -1,0 +1,124 @@
+"""materials.py - Available dispersion models and predefined materials.
+
+MODEL_CONFIGS lists, for each model, the parameters with (default value, minimum,
+maximum). These limits become the optimizer bounds and the fields of the layer
+editor. MATERIAL_DB holds a few ready-made materials for the layer editor
+of the advanced tools. The calibrated library used for stacks is in
+data/materials_library.json.
+"""
+# materials.py
+# MODEL_CONFIGS FORMAT: [(key, default_value, minimum, maximum), ...]
+# MATERIAL_DB FORMAT:   [(ui_name, model_key, [(key, val, min, max), ...]), ...]
+#
+# Parameter names match what physics.py expects.
+# Defaults chosen to be physically reasonable for typical
+# wide-gap semiconductors (ZnO, GaN, CdS, TiO2, SiN...).
+
+MODEL_CONFIGS = {
+    "Cauchy (Transparente)": [
+        ("espessura",  500.0,   10.0,  5000.0),
+        ("A",          1.5,     1.0,   3.5),
+        ("B",          0.01,   -0.5,   0.5),
+        ("C",          0.001,  -0.1,   0.1),
+        ("k_amp",      0.0,     0.0,   0.1),
+        ("k_exp",      0.5,     0.0,   5.0),
+    ],
+
+    "Tauc-Lorentz (Semicondutor)": [
+        # Defaults and bounds calibrated for wide-gap semiconductors (2–5 eV)
+        # fator_plasma and gama_colis are available but start at zero;
+        # for pure dielectrics the user should lock them at zero.
+        ("espessura",       500.0,   10.0,   5000.0),
+        ("permissiv_fundo", 4.0,     1.5,    10.0),   # typical ε∞: 3–6
+        ("A",               100.0,   1.0,    500.0),
+        ("E0_pico",         5.0,     2.0,    12.0),   # above the gap
+        ("C_alarg",         1.0,     0.15,   8.0),   # physical floor: semiconductor edges have a minimum broadening (phonon/disorder)
+        ("Egap",            3.5,     1.0,    6.5),    # high default, not 2.0!
+        ("fator_plasma",    0.0,     0.0,    3.0),
+        ("gama_colis",      0.1,     0.01,   2.0),
+    ],
+
+    "Tauc-Lorentz direto (Cristalino)": [
+        # Same envelope as the Tauc-Lorentz, but eps2 ~ (E-Eg)^(1/2) near the gap
+        # (direct transition in a crystal: GaN, AlGaN, ZnO, GaAs, CdS...).
+        ("espessura",       500.0,   10.0,   5000.0),
+        ("permissiv_fundo", 3.0,     1.0,    10.0),
+        ("A",               50.0,    0.5,    800.0),
+        ("E0_pico",         6.0,     2.0,    15.0),
+        ("C_alarg",         1.5,     0.05,   8.0),    # the sharpness of the edge is in Gamma_borda
+        ("Egap",            3.5,     0.5,    6.5),
+        ("Gamma_borda",     0.05,    0.01,   0.30),   # broadening of the edge (tail Eu = 2*Gamma)
+    ],
+
+    "Wemple-DiDomenico (Físico)": [
+        ("espessura",    500.0,   10.0,   5000.0),
+        ("E0_oscilMed",  6.0,     1.0,    20.0),
+        ("E_dispers",   15.0,     1.0,    50.0),
+        ("k_amp",        0.0,     0.0,    0.5),
+    ],
+
+    "Drude-Lorentz (Metal/Condutor)": [
+        ("espessura",        100.0,   5.0,    2000.0),
+        ("eps_inf",          1.0,     1.0,    10.0),
+        ("f",                5.0,     0.1,    30.0),
+        ("E0_pico",          3.0,     0.5,    15.0),
+        ("alarg_gamma",      0.5,     0.01,   5.0),
+        ("fator_plasma",     5.0,     0.1,    20.0),
+        ("gama_colis",       0.5,     0.01,   5.0),
+    ],
+}
+
+MATERIAL_DB = [
+    (
+        "Vidro (BK7)",
+        "Cauchy (Transparente)",
+        [
+            ("espessura", 1_000_000.0, 100.0,   2_000_000.0),
+            ("A",         1.5046,      1.40,    1.65),
+            ("B",         0.0042,      0.0,     0.02),
+            ("C",         0.0,        -0.01,    0.01),
+            ("k_amp",     0.0,         0.0,     0.001),
+            ("k_exp",     0.0,         0.0,     1.0),
+        ],
+    ),
+    (
+        "SiN (Nitreto de Silício)",
+        "Tauc-Lorentz (Semicondutor)",
+        [
+            ("espessura",       200.0,  10.0,   2000.0),
+            ("permissiv_fundo", 2.1,    1.5,    4.0),
+            ("A",               150.0,  10.0,   500.0),
+            ("E0_pico",         6.5,    4.0,    10.0),
+            ("C_alarg",         2.5,    0.1,    8.0),
+            ("Egap",            3.1,    2.5,    4.0),
+            ("fator_plasma",    0.0,    0.0,    0.1),
+            ("gama_colis",      0.1,    0.01,   0.5),
+        ],
+    ),
+    (
+        "ZnO (Óxido de Zinco)",
+        "Tauc-Lorentz (Semicondutor)",
+        [
+            ("espessura",       300.0,  10.0,   3000.0),
+            ("permissiv_fundo", 3.7,    2.0,    6.0),
+            ("A",               120.0,  10.0,   400.0),
+            ("E0_pico",         5.5,    4.0,    9.0),
+            ("C_alarg",         1.5,    0.1,    6.0),
+            ("Egap",            3.37,   2.8,    4.2),
+            ("fator_plasma",    0.0,    0.0,    0.1),
+            ("gama_colis",      0.1,    0.01,   0.5),
+        ],
+    ),
+    (
+        "TiO2 (Rutilo)",
+        "Cauchy (Transparente)",
+        [
+            ("espessura", 150.0,  10.0,  2000.0),
+            ("A",         2.488,  2.0,   3.2),
+            ("B",         0.013,  0.0,   0.1),
+            ("C",         0.0,   -0.05,  0.05),
+            ("k_amp",     0.001,  0.0,   0.05),
+            ("k_exp",     1.0,    0.0,   5.0),
+        ],
+    ),
+]

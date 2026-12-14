@@ -1,0 +1,75 @@
+{
+  "program": "SACFFM",
+  "mode": "stack (top layer first)",
+  "film_file": "E2.csv",
+  "substrate": "3rd column of E2.csv",
+  "runtime_s": 116.1,
+  "rms_pct": {
+    "edge": 1.7109392892345667,
+    "visible": 1.590078022602383,
+    "NIR": 1.8402571018095175,
+    "total": 1.5753975529405169
+  },
+  "layers": [
+    {
+      "material": "GaN (S_0_60)",
+      "thickness_nm": 157.7914538169509,
+      "n_scale": 0.9885533148289771,
+      "Eg_eV": 3.0635279474067594,
+      "Eg_library_eV": 3.0839923568195733,
+      "at_search_bound": false,
+      "too_thin": false
+    },
+    {
+      "material": "Al0.07Ga0.93N (S_75_90)",
+      "thickness_nm": 853.625313184559,
+      "n_scale": 1.0075165617479795,
+      "Eg_eV": 3.2997385575521245,
+      "Eg_library_eV": 3.353592529073018,
+      "at_search_bound": false,
+      "too_thin": false
+    }
+  ],
+  "roughness_fraction": 0.014324314112921238,
+  "roughness_nm": 14.4878514696049,
+  "fringe_optical_thickness_deviation_pct": -1.1011300957145247,
+  "substrate_cutoff_eV": 3.9610223642172504,
+  "uncertainty": {
+    "note": "1-sigma, from the Jacobian at the solution, inflated by the residual-correlation factor",
+    "inflation_factor": 4.546713951056211,
+    "parameters": {
+      "d1": {
+        "value": 157.7914538169509,
+        "sd": 8.313733542214056
+      },
+      "d2": {
+        "value": 853.625313184559,
+        "sd": 15.598208468339578
+      },
+      "s1": {
+        "value": 0.9885533148289771,
+        "sd": 0.013407676795440153
+      },
+      "s2": {
+        "value": 1.0075165617479795,
+        "sd": 0.014302516619266912
+      },
+      "Eg1": {
+        "value": 3.0635279474067594,
+        "sd": 0.026944693964706213
+      },
+      "Eg2": {
+        "value": 3.2997385575521245,
+        "sd": 0.028834371229333303
+      },
+      "sigma": {
+        "value": 0.014324314112921238,
+        "sd": 0.004552553096278121
+      }
+    },
+    "total_thickness_nm": {
+      "value": 1011.4167670015099,
+      "sd": 13.184760555425783
+    }
+  }
+}

@@ -1,0 +1,115 @@
+{
+  "program": "SACFFM",
+  "mode": "single layer",
+  "film_file": "A10.csv",
+  "substrate": "glass.csv",
+  "runtime_s": 81.5,
+  "model": "Tauc-Lorentz (semiconductor)",
+  "rms_pct": {
+    "edge": 0.8531683083118224,
+    "visible": 0.9592792124136733,
+    "NIR": 1.0832372173609892,
+    "total": 0.9228042198588101
+  },
+  "thickness_nm": 790.4050170927654,
+  "n_633nm": 2.211173880343436,
+  "Eg_model_eV": 3.3067679464948543,
+  "Eg_model_source": "Tauc-Lorentz",
+  "Eg_tauc_eV": 3.6255516659303413,
+  "E04_eV": 3.449857744266781,
+  "gap_undetermined_substrate_cutoff": false,
+  "substrate_cutoff_eV": 3.9611501597444088,
+  "at_search_bound": [],
+  "parameters": {
+    "_modelo": "Tauc-Lorentz (Semicondutor)",
+    "thickness": 790.4050170927654,
+    "eps_inf": 2.439094423309088,
+    "A": 118.99065153075772,
+    "E0_pico": 4.890784332148086,
+    "C_broadening": 2.2971850497079105,
+    "Egap": 3.3067679464948543,
+    "fator_plasma": 0.0,
+    "gama_colis": 0.1,
+    "k_urbach": 0.03333566777261673,
+    "E_urbach": 0.2754545565153947,
+    "index_gradient": 0.08234541933416899
+  },
+  "model_ranking": [
+    {
+      "model": "Tauc-Lorentz (semiconductor)",
+      "rms_pct": 0.9228042198588101
+    },
+    {
+      "model": "Tauc-Lorentz direct gap (crystalline)",
+      "rms_pct": 1.2435437500491777
+    },
+    {
+      "model": "Cauchy (transparent)",
+      "rms_pct": 2.357183931439263
+    },
+    {
+      "model": "Wemple-DiDomenico (single oscillator)",
+      "rms_pct": 3.2491686316474016
+    }
+  ],
+  "uncertainty": {
+    "note": "1-sigma, from the Jacobian at the solution, inflated by the residual-correlation factor",
+    "inflation_factor": 3.4777639933194084,
+    "parameters": {
+      "thickness": {
+        "value": 790.4050170927654,
+        "sd": 12.733432973940038
+      },
+      "eps_inf": {
+        "value": 2.439094423309088,
+        "sd": 1.848229800223474
+      },
+      "A": {
+        "value": 118.99065153075772,
+        "sd": 83.43866172041463
+      },
+      "E0_pico": {
+        "value": 4.890784332148086,
+        "sd": 0.9298151702077225
+      },
+      "C_broadening": {
+        "value": 2.2971850497079105,
+        "sd": 3.9095049710068253
+      },
+      "Egap": {
+        "value": 3.3067679464948543,
+        "sd": 0.06641178723042887
+      },
+      "thickness_spread": {
+        "value": 13.803960972306195,
+        "sd": 2.831727888255453
+      },
+      "k_urbach": {
+        "value": 0.03333566777261673,
+        "sd": 0.006175579278047043
+      },
+      "E_urbach": {
+        "value": 0.2754545565153947,
+        "sd": 0.02588647611746267
+      },
+      "index_gradient": {
+        "value": 0.08234541933416899,
+        "sd": 0.057826258905744464
+      }
+    },
+    "derived": {
+      "thickness_nm": {
+        "value": 790.4050170927654,
+        "sd": 12.733432973940275
+      },
+      "n_633nm": {
+        "value": 2.211173880343436,
+        "sd": 0.034804599512164344
+      },
+      "Eg_tauc_eV": {
+        "value": 3.6255516659303413,
+        "sd": 0.022661663800610632
+      }
+    }
+  }
+}

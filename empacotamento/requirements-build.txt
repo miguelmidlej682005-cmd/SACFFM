@@ -1,8 +1,0 @@
-# Versoes usadas para gerar o executavel (testadas juntas).
-pyinstaller>=6.11
-pyinstaller-hooks-contrib>=2025.1
-PyQt5==5.15.11
-numpy>=1.26
-scipy>=1.13
-matplotlib>=3.9
-pillow>=10.4

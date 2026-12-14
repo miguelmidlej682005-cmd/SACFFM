@@ -1,0 +1,9 @@
+# Program
+numpy
+scipy
+matplotlib
+PyQt5
+
+# Test suite (python -m pytest tests)
+pytest
+tmm
